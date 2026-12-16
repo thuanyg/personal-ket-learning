@@ -9,7 +9,7 @@ export async function GET(request: Request) {
     const questionType = searchParams.get("questionType") || undefined;
     const search = searchParams.get("search")?.trim() || undefined;
     const page = Math.max(1, Number(searchParams.get("page") || "1"));
-    const limit = Math.min(50, Math.max(1, Number(searchParams.get("limit") || "20")));
+    const limit = Math.min(100, Math.max(1, Number(searchParams.get("limit") || "50")));
 
     const where = {
       isSampleData: false,
@@ -30,7 +30,11 @@ export async function GET(request: Request) {
       prisma.question.count({ where }),
       prisma.question.findMany({
         where,
-        orderBy: [{ sourcePageNumber: "asc" }, { orderIndex: "asc" }],
+        orderBy: [
+          { examPart: { orderIndex: "asc" } },
+          { orderIndex: "asc" },
+          { sourcePageNumber: "asc" },
+        ],
         skip: (page - 1) * limit,
         take: limit,
         include: {

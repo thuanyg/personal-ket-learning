@@ -417,7 +417,7 @@ export function LessonDetailClient({ lesson }: Props) {
           {lesson.relatedQuestions.slice(0, 6).map((q) => (
             <Link
               key={q.id}
-              href={q.examId ? `/courses/review?examId=${q.examId}` : "/courses/review"}
+              href={q.examId ? `/practice?examId=${q.examId}` : "/practice"}
               className="flex items-center justify-between rounded-xl border border-slate-200/80 px-3.5 py-2.5 text-sm hover:border-emerald-300 hover:bg-slate-50"
             >
               <div className="flex flex-wrap items-center gap-2">

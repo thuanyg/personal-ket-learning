@@ -9,11 +9,7 @@ import {
   GraduationCap,
   Target,
   Timer,
-  Languages,
-  RotateCcw,
   PenTool,
-  BarChart3,
-  Settings,
   Menu,
   X,
   Sparkles,
@@ -22,15 +18,11 @@ import { cn } from "@/lib/utils";
 
 const NAV_ITEMS = [
   { href: "/", label: "Tổng quan", icon: LayoutDashboard },
-  { href: "/courses", label: "Khóa học & Bộ đề", icon: GraduationCap },
-  { href: "/lessons", label: "Kiến thức & Bài học", icon: BookOpen },
-  { href: "/practice", label: "Luyện tập từng câu", icon: Target },
-  { href: "/exam", label: "Thi thử KET", icon: Timer },
-  { href: "/vocabulary", label: "Từ vựng & Flashcard", icon: Languages },
-  { href: "/review", label: "Ôn tập câu sai", icon: RotateCcw },
+  { href: "/courses", label: "Bộ đề KET", icon: GraduationCap },
+  { href: "/practice", label: "Làm Quiz", icon: Target },
+  { href: "/exam", label: "Thi thử", icon: Timer },
+  { href: "/lessons", label: "Kiến thức nền", icon: BookOpen },
   { href: "/writing", label: "Luyện viết", icon: PenTool },
-  { href: "/analytics", label: "Phân tích tiến độ", icon: BarChart3 },
-  { href: "/settings", label: "Cài đặt & Dữ liệu", icon: Settings },
 ] as const;
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -45,14 +37,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-screen flex bg-slate-50">
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:fixed lg:inset-y-0 border-r border-slate-200/80 bg-white">
+      <aside className="hidden lg:flex lg:flex-col lg:w-60 lg:fixed lg:inset-y-0 border-r border-slate-200/80 bg-white">
         <div className="flex items-center gap-2.5 px-5 h-16 border-b border-slate-100">
           <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-600 text-white shadow-sm">
             <Sparkles className="h-5 w-5" />
           </div>
           <div className="leading-tight">
             <p className="text-sm font-bold text-slate-900">KET Personal</p>
-            <p className="text-[11px] font-medium text-emerald-700">Lộ trình A2 Key cá nhân</p>
+            <p className="text-[11px] font-medium text-emerald-700">Luyện đề A2 Key</p>
           </div>
         </div>
 
@@ -77,15 +69,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             );
           })}
         </nav>
-
-        <div className="p-4 border-t border-slate-100">
-          <div className="rounded-xl bg-slate-50 p-3 border border-slate-200/60">
-            <p className="text-xs font-semibold text-slate-700">Chế độ cá nhân (Local)</p>
-            <p className="mt-0.5 text-[11px] text-slate-500">
-              Dữ liệu lưu cục bộ trên máy. Hoạt động ổn định cả khi không kết nối AI.
-            </p>
-          </div>
-        </div>
       </aside>
 
       {/* Mobile Header */}
@@ -113,9 +96,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             className="fixed inset-0 bg-slate-900/30 backdrop-blur-[1px]"
             onClick={() => setMobileOpen(false)}
           />
-          <aside className="relative z-50 w-72 max-w-[82vw] bg-white h-full shadow-xl flex flex-col">
+          <aside className="relative z-50 w-64 max-w-[82vw] bg-white h-full shadow-xl flex flex-col">
             <div className="flex items-center justify-between px-5 h-14 border-b border-slate-100">
-              <span className="text-sm font-bold text-slate-900">Điều hướng học tập</span>
+              <span className="text-sm font-bold text-slate-900">Điều hướng</span>
               <button
                 type="button"
                 onClick={() => setMobileOpen(false)}
@@ -151,7 +134,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       )}
 
       {/* Main Content */}
-      <main className="flex-1 lg:pl-64 pt-14 lg:pt-0 min-w-0">
+      <main className="flex-1 lg:pl-60 pt-14 lg:pt-0 min-w-0">
         <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8 py-6 lg:py-8">
           {children}
         </div>

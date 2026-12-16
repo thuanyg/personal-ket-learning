@@ -46,13 +46,13 @@
 ---
 
 ## PHASE 4 — QUIZ & EXAM ENGINE
-- [ ] Xây dựng 11 Question Renderer components: `MULTIPLE_CHOICE`, `TRUE_FALSE`, `FILL_IN_THE_BLANK`, `MATCHING`, `SENTENCE_REORDERING`, `SENTENCE_TRANSFORMATION`, `SHORT_ANSWER`, `READING_COMPREHENSION`, `LISTENING_COMPREHENSION`, `WRITING`, `FREE_TEXT`.
-- [ ] Xây dựng Grading Engine 3 chế độ: Tự động, Kết hợp (Rule + AI), AI Evaluation (6 tiêu chí Writing).
-- [ ] Xây dựng **Practice Mode** (`/practice`): kiểm tra ngay, giải thích, gợi ý, xem ảnh trang PDF gốc, auto-save, Previous/Next, bookmark, điều hướng bàn phím.
-- [ ] Xây dựng **Exam Mode** (`/exam/[examId]`): đồng hồ đếm ngược, bảng câu hỏi, ẩn đáp án đến khi nộp, khôi phục bài làm dở.
-- [ ] Xây dựng màn hình **Kết quả bài thi** (`/exam/results/[attemptId]`).
-- [ ] Xây dựng module **Luyện viết** (`/writing`): đếm từ, chấm AI 6 tiêu chí, cảnh báo điểm tham khảo, cho phép người học tự chỉnh sửa nhận xét AI.
-- [ ] Kiểm thử Phase 4 & báo cáo.
+- [x] Xây dựng 11 Question Renderer components (`QuestionInputRenderer.tsx`): `MULTIPLE_CHOICE`, `TRUE_FALSE`, `FILL_IN_THE_BLANK`, `MATCHING`, `SENTENCE_REORDERING`, `SENTENCE_TRANSFORMATION`, `SHORT_ANSWER`, `READING_COMPREHENSION`, `LISTENING_COMPREHENSION`, `WRITING`, `FREE_TEXT`.
+- [x] Xây dựng AI Service Wrapper (`src/lib/ai/client.ts` có `AiCache` SHA-256 + offline fallback) và Grading Engine 3 chế độ (`src/lib/grading/engine.ts`: Tự động, Kết hợp, AI 6 tiêu chí Writing) + `mistake-tracker.ts`.
+- [x] Xây dựng **Practice Mode** (`/practice`): kiểm tra ngay, giải thích, gợi ý, xem ảnh trang PDF gốc, auto-save, Previous/Next/Bỏ qua, bookmark, điều hướng bàn phím (`Alt+←/→`).
+- [x] Xây dựng **Exam Mode** (`/exam`, `/exam/[examId]`): đồng hồ đếm ngược, bảng câu hỏi, ẩn đáp án cho đến khi nộp, khôi phục bài làm dở.
+- [x] Xây dựng màn hình **Kết quả bài thi** (`/exam/results/[attemptId]`).
+- [x] Xây dựng module **Luyện viết** (`/writing`): 16 đề thật Part 9, đếm từ, chấm AI 6 tiêu chí (ghi rõ điểm tham khảo), cho phép người học tự chỉnh sửa nhận xét AI.
+- [x] Kiểm thử Phase 4 (`tsc --noEmit`, `next build`, 10/10 E2E tests) & báo cáo.
 
 ---
 

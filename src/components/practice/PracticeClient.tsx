@@ -1,0 +1,435 @@
+"use client";
+
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import {
+  Bookmark,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  FileImage,
+  HelpCircle,
+  Loader2,
+  SkipForward,
+  XCircle,
+  AlertCircle,
+} from "lucide-react";
+import { Card, CardContent } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Progress } from "@/components/ui/progress";
+import {
+  QuestionInputRenderer,
+  type RenderableQuestion,
+} from "@/components/questions/QuestionInputRenderer";
+import type { GradingResult } from "@/lib/grading/engine";
+
+interface ExamSummary {
+  id: string;
+  title: string;
+}
+
+interface Props {
+  exams: ExamSummary[];
+  initialExamId?: string;
+}
+
+function getPageFileName(mediaPath: string | null, pageNum: number | null): string | null {
+  if (mediaPath) {
+    const parts = mediaPath.split(/[\\/]/);
+    return parts[parts.length - 1] || null;
+  }
+  if (pageNum) return `page_${String(pageNum).padStart(3, "0")}.webp`;
+  return null;
+}
+
+export function PracticeClient({ exams, initialExamId }: Props) {
+  const [examId, setExamId] = useState(initialExamId ?? exams[0]?.id ?? "");
+  const [questions, setQuestions] = useState<RenderableQuestion[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const [attemptId, setAttemptId] = useState<string | null>(null);
+  const [idx, setIdx] = useState(0);
+  const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [bookmarks, setBookmarks] = useState<Record<string, boolean>>({});
+  const [feedbackMap, setFeedbackMap] = useState<
+    Record<string, { grading: GradingResult; explanationVi: string | null }>
+  >({});
+  const [showHint, setShowHint] = useState(false);
+  const [showSourceImg, setShowSourceImg] = useState(false);
+  const [checking, setChecking] = useState(false);
+
+  const questionStartRef = useRef<number>(Date.now());
+
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    try {
+      const qs = new URLSearchParams();
+      if (examId) qs.set("examId", examId);
+      qs.set("limit", "60");
+      qs.set("page", "1");
+
+      const [qRes, attRes] = await Promise.all([
+        fetch(`/api/questions?${qs.toString()}`),
+        fetch("/api/attempts", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            mode: "PRACTICE",
+            examId: examId || undefined,
+            resumeIfInProgress: true,
+          }),
+        }),
+      ]);
+
+      const qData = await qRes.json();
+      const attData = await attRes.json();
+
+      setQuestions(qData.items ?? []);
+      setAttemptId(attData.attempt?.id ?? null);
+      setIdx(0);
+      setFeedbackMap({});
+
+      const restoredAns: Record<string, string> = {};
+      const restoredBm: Record<string, boolean> = {};
+      for (const ua of attData.attempt?.userAnswers ?? []) {
+        try {
+          const parsed = JSON.parse(ua.answerJson) as { text?: string };
+          if (parsed.text) restoredAns[ua.questionId] = parsed.text;
+        } catch {
+          // ignore
+        }
+        if (ua.isBookmarked) restoredBm[ua.questionId] = true;
+      }
+      setAnswers(restoredAns);
+      setBookmarks(restoredBm);
+    } finally {
+      setLoading(false);
+    }
+  }, [examId]);
+
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
+
+  const current = questions[idx] ?? null;
+
+  useEffect(() => {
+    questionStartRef.current = Date.now();
+    setShowHint(false);
+  }, [idx, current?.id]);
+
+  // Keyboard navigation: Alt+ArrowLeft / Alt+ArrowRight
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.altKey) return;
+      if (e.key === "ArrowLeft") setIdx((i) => Math.max(0, i - 1));
+      if (e.key === "ArrowRight") setIdx((i) => Math.min(questions.length - 1, i + 1));
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [questions.length]);
+
+  async function saveOrCheck(checkNow: boolean) {
+    if (!current || !attemptId) return;
+    setChecking(true);
+    try {
+      const elapsed = Math.max(1, Math.round((Date.now() - questionStartRef.current) / 1000));
+      const res = await fetch(`/api/attempts/${attemptId}/answer`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          questionId: current.id,
+          answerText: answers[current.id] ?? "",
+          timeSpentSeconds: elapsed,
+          isBookmarked: Boolean(bookmarks[current.id]),
+          currentQuestionIndex: idx,
+          checkNow,
+        }),
+      });
+      const data = await res.json();
+      if (checkNow && data.grading) {
+        setFeedbackMap((prev) => ({
+          ...prev,
+          [current.id]: {
+            grading: data.grading,
+            explanationVi: data.explanationVi ?? current.explanationVi,
+          },
+        }));
+      }
+    } finally {
+      setChecking(false);
+    }
+  }
+
+  async function toggleBookmark() {
+    if (!current) return;
+    const nextVal = !bookmarks[current.id];
+    setBookmarks((prev) => ({ ...prev, [current.id]: nextVal }));
+    if (attemptId) {
+      fetch(`/api/attempts/${attemptId}/answer`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          questionId: current.id,
+          answerText: answers[current.id] ?? "",
+          isBookmarked: nextVal,
+          currentQuestionIndex: idx,
+          checkNow: false,
+        }),
+      }).catch(() => {});
+    }
+  }
+
+  const pageFile = current ? getPageFileName(current.mediaPath, current.sourcePageNumber) : null;
+  const feedback = current ? feedbackMap[current.id] : undefined;
+  const resultState: "correct" | "wrong" | null =
+    feedback?.grading.isCorrect === true
+      ? "correct"
+      : feedback?.grading.isCorrect === false
+        ? "wrong"
+        : null;
+
+  const progressPct = questions.length > 0 ? Math.round(((idx + 1) / questions.length) * 100) : 0;
+
+  return (
+    <div className="space-y-4">
+      {/* Clean Top Selector + Progress Bar */}
+      <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <select
+            value={examId}
+            onChange={(e) => setExamId(e.target.value)}
+            className="h-10 sm:max-w-md w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 text-sm font-semibold text-slate-800 focus:border-indigo-500 focus:outline-none"
+          >
+            {exams.map((ex) => (
+              <option key={ex.id} value={ex.id}>
+                {ex.title}
+              </option>
+            ))}
+          </select>
+
+          <div className="flex items-center gap-2">
+            <Badge variant="default" className="px-3 py-1 text-xs font-bold">
+              Câu {questions.length > 0 ? idx + 1 : 0} / {questions.length}
+            </Badge>
+            <Button
+              type="button"
+              size="sm"
+              variant={showSourceImg ? "default" : "outline"}
+              onClick={() => setShowSourceImg((v) => !v)}
+            >
+              <FileImage className="h-3.5 w-3.5" />
+              {showSourceImg ? "Ẩn ảnh gốc" : "Ảnh PDF gốc"}
+            </Button>
+            {current && (
+              <Button
+                type="button"
+                size="sm"
+                variant={bookmarks[current.id] ? "default" : "outline"}
+                onClick={toggleBookmark}
+                title="Đánh dấu câu cần xem lại"
+              >
+                <Bookmark className="h-3.5 w-3.5" />
+              </Button>
+            )}
+          </div>
+        </div>
+        <Progress value={progressPct} className="h-1.5" />
+      </div>
+
+      {loading ? (
+        <div className="py-16 flex items-center justify-center gap-2 text-slate-500">
+          <Loader2 className="h-5 w-5 animate-spin text-emerald-600" />
+          Đang tải bộ đề...
+        </div>
+      ) : !current ? (
+        <Card>
+          <CardContent className="p-10 text-center text-sm text-slate-500">
+            Chưa có câu hỏi trong bộ đề này.
+          </CardContent>
+        </Card>
+      ) : (
+        <div
+          className={`grid grid-cols-1 ${
+            showSourceImg ? "lg:grid-cols-12" : ""
+          } gap-5 items-start`}
+        >
+          {/* Main Quiz Card */}
+          <Card className={showSourceImg ? "lg:col-span-7" : "w-full"}>
+            <CardContent className="p-5 sm:p-6 space-y-5">
+              {/* Part Header */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-bold uppercase tracking-wider text-indigo-600">
+                  {current.examPart?.title ?? current.questionNumber}
+                </span>
+                <span className="text-xs text-slate-400">
+                  Trang gốc #{current.sourcePageNumber ?? "?"}
+                </span>
+              </div>
+
+              {/* HERO QUESTION PROMPT */}
+              <div className="rounded-2xl border-l-4 border-l-indigo-600 border border-indigo-100 bg-gradient-to-br from-indigo-50/70 via-white to-white p-5 shadow-xs">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-indigo-600 mb-1.5">
+                  Câu hỏi {current.questionNumber ?? idx + 1}
+                </p>
+                <div className="text-lg sm:text-xl font-bold text-slate-900 leading-snug whitespace-pre-wrap">
+                  {current.promptEn}
+                </div>
+              </div>
+
+              {/* Selectable Options / Input */}
+              <QuestionInputRenderer
+                question={current}
+                value={answers[current.id] ?? ""}
+                resultState={resultState}
+                onChange={(val) => {
+                  setAnswers((prev) => ({ ...prev, [current.id]: val }));
+                  // Clear old feedback when user changes selection
+                  if (feedbackMap[current.id]) {
+                    setFeedbackMap((prev) => {
+                      const next = { ...prev };
+                      delete next[current.id];
+                      return next;
+                    });
+                  }
+                }}
+              />
+
+              {/* Hint */}
+              {showHint && current.promptViHint && (
+                <div className="rounded-xl border border-amber-200 bg-amber-50/80 px-4 py-3 text-xs text-amber-900">
+                  <strong>Gợi ý:</strong> {current.promptViHint}
+                </div>
+              )}
+
+              {/* Grading Feedback & Vietnamese Explanation */}
+              {feedback && (
+                <div
+                  className={`rounded-2xl border-2 p-4 space-y-2 ${
+                    feedback.grading.isCorrect === true
+                      ? "border-emerald-300 bg-emerald-50 text-emerald-950"
+                      : feedback.grading.isCorrect === false
+                        ? "border-rose-300 bg-rose-50 text-rose-950"
+                        : "border-sky-300 bg-sky-50 text-sky-950"
+                  }`}
+                >
+                  <div className="flex items-center gap-2 text-sm font-bold">
+                    {feedback.grading.isCorrect === true ? (
+                      <CheckCircle2 className="h-5 w-5 text-emerald-600 shrink-0" />
+                    ) : feedback.grading.isCorrect === false ? (
+                      <XCircle className="h-5 w-5 text-rose-600 shrink-0" />
+                    ) : (
+                      <AlertCircle className="h-5 w-5 text-sky-600 shrink-0" />
+                    )}
+                    <span>
+                      {feedback.grading.isCorrect === true
+                        ? "Chính xác!"
+                        : feedback.grading.isCorrect === false
+                          ? "Chưa chính xác"
+                          : "Nhận xét bài làm"}
+                    </span>
+                  </div>
+                  <p className="text-sm leading-relaxed whitespace-pre-wrap">
+                    {feedback.grading.feedbackVi}
+                  </p>
+                  {feedback.explanationVi && (
+                    <div className="text-sm pt-2.5 mt-1 border-t border-black/10 leading-relaxed">
+                      <span className="font-bold">Giải thích: </span>
+                      {feedback.explanationVi}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Primary Action Bar */}
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-slate-100">
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={idx <= 0}
+                    onClick={() => setIdx((i) => Math.max(0, i - 1))}
+                  >
+                    <ChevronLeft className="h-4 w-4" /> Trước
+                  </Button>
+                  {current.promptViHint && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setShowHint((v) => !v)}
+                    >
+                      <HelpCircle className="h-4 w-4" /> Gợi ý
+                    </Button>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    size="lg"
+                    disabled={checking || !(answers[current.id] ?? "").trim()}
+                    onClick={() => saveOrCheck(true)}
+                    className="bg-emerald-600 hover:bg-emerald-700 font-semibold px-6 shadow-sm"
+                  >
+                    {checking ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <CheckCircle2 className="h-4 w-4" />
+                    )}
+                    Kiểm tra đáp án
+                  </Button>
+
+                  {idx < questions.length - 1 && (
+                    <Button
+                      type="button"
+                      size="lg"
+                      variant={feedback ? "default" : "secondary"}
+                      onClick={() => {
+                        if (!feedback) saveOrCheck(false);
+                        setIdx((i) => Math.min(questions.length - 1, i + 1));
+                      }}
+                    >
+                      {feedback ? (
+                        <>
+                          Câu tiếp <ChevronRight className="h-4 w-4" />
+                        </>
+                      ) : (
+                        <>
+                          Bỏ qua <SkipForward className="h-4 w-4" />
+                        </>
+                      )}
+                    </Button>
+                  )}
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Optional Original PDF Page Reference */}
+          {showSourceImg && (
+            <Card className="lg:col-span-5 lg:sticky lg:top-6">
+              <CardContent className="p-4 space-y-2">
+                <p className="text-xs font-bold text-slate-700">
+                  Ảnh trang gốc — KET-đầy đủ.pdf (Trang {current.sourcePageNumber ?? "?"})
+                </p>
+                {pageFile ? (
+                  <div className="overflow-auto max-h-[78vh] rounded-xl border border-slate-200 bg-slate-100 p-2">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={`/api/storage/pages/${pageFile}`}
+                      alt={`Trang PDF ${current.sourcePageNumber}`}
+                      className="w-full rounded-lg"
+                    />
+                  </div>
+                ) : (
+                  <p className="text-xs text-slate-500">Không tìm thấy ảnh trang gốc.</p>
+                )}
+              </CardContent>
+            </Card>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

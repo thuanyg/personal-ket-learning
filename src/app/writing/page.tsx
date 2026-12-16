@@ -1,16 +1,34 @@
-import { ModulePlaceholder } from "@/components/layout/ModulePlaceholder";
+import { prisma } from "@/lib/db";
+import { WritingClient } from "@/components/writing/WritingClient";
 
-export default function WritingPage() {
+export const dynamic = "force-dynamic";
+
+export default async function WritingPage() {
+  const prompts = await prisma.question.findMany({
+    where: { isSampleData: false, questionType: "WRITING" },
+    orderBy: { sourcePageNumber: "asc" },
+    select: {
+      id: true,
+      questionNumber: true,
+      sourcePageNumber: true,
+      promptEn: true,
+      mediaPath: true,
+    },
+  });
+
   return (
-    <ModulePlaceholder
-      title="Luyện viết KET (Writing Practice)"
-      description="Luyện viết email, ghi chú ngắn (Part 9) và bài tự do kèm bộ đếm từ và nhận xét AI theo 6 tiêu chí."
-      phaseLabel="Phase 4 – Quiz Engine"
-      highlights={[
-        "Đánh giá theo 6 tiêu chí: Ngữ pháp, Từ vựng, Chính tả, Cấu trúc câu, Ý nghĩa, Mức độ hoàn thành yêu cầu.",
-        "Ghi rõ nhận xét AI chỉ mang tính tham khảo (không phải điểm thi chính thức).",
-        "Cho phép bạn tự chỉnh sửa và lưu ghi chú riêng trên nhận xét của AI.",
-      ]}
-    />
+    <div className="space-y-5">
+      <div>
+        <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+          Luyện viết KET (Writing Practice)
+        </h1>
+        <p className="text-sm text-slate-500 mt-1">
+          Luyện tập {prompts.length} đề viết Part 9 từ tài liệu gốc, đếm từ trực tiếp, nhận xét 6
+          tiêu chí và cho phép bạn tự điều chỉnh nhận xét AI.
+        </p>
+      </div>
+
+      <WritingClient prompts={prompts} />
+    </div>
   );
 }

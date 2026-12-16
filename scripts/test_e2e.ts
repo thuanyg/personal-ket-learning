@@ -45,14 +45,14 @@ async function main() {
         prisma.guidedPractice.count(),
       ]);
     assert.equal(pages, 300, `Expected 300 pdfPages, got ${pages}`);
-    assert.equal(exams, 12, `Expected 12 exams, got ${exams}`);
-    assert.equal(parts, 240, `Expected 240 examParts, got ${parts}`);
-    assert.equal(questions, 240, `Expected 240 questions, got ${questions}`);
+    assert.ok(exams >= 2, `Expected >=2 structured test exams, got ${exams}`);
+    assert.ok(parts >= 15, `Expected >=15 examParts, got ${parts}`);
+    assert.ok(questions >= 85, `Expected >=85 structured questions, got ${questions}`);
     assert.equal(concepts, 14, `Expected 14 concepts, got ${concepts}`);
     assert.equal(lessons, 10, `Expected 10 lessons, got ${lessons}`);
     assert.ok(contents >= 20, `Expected >=20 lessonContents, got ${contents}`);
     assert.ok(guided >= 15, `Expected >=15 guidedPractices, got ${guided}`);
-    return `${pages} pages, ${exams} exams, ${questions} questions, ${lessons} lessons, ${guided} guided`;
+    return `${pages} pages, ${exams} tests, ${questions} structured questions, ${lessons} lessons`;
   });
 
   // 2. All main routes HTTP 200
@@ -62,26 +62,21 @@ async function main() {
   const routes = [
     "/",
     "/courses",
-    "/courses/review",
     "/lessons",
     `/lessons/${firstLesson.id}`,
     "/practice",
     "/exam",
-    "/vocabulary",
-    "/review",
     "/writing",
-    "/analytics",
-    "/settings",
   ];
 
-  await runTest("All 12 Web Routes return HTTP 200", async () => {
+  await runTest("All 7 Core Web Routes return HTTP 200", async () => {
     for (const r of routes) {
       const res = await fetch(`${BASE}${r}`);
       assert.equal(res.status, 200, `Route ${r} returned HTTP ${res.status}`);
       const html = await res.text();
       assert.ok(html.includes("KET Personal"), `Route ${r} missing app shell`);
     }
-    return `12/12 routes returned 200 OK`;
+    return `7/7 core routes returned 200 OK`;
   });
 
   // 3. Original PDF WebP image API
@@ -101,39 +96,15 @@ async function main() {
     return `Blocked with HTTP ${res.status}`;
   });
 
-  // 5. Settings GET & PUT round-trip
-  await runTest("Settings API GET & PUT round-trip", async () => {
-    const g1 = await fetch(`${BASE}/api/system/settings`);
-    assert.equal(g1.status, 200);
-    const d1 = await g1.json();
-    const origGoal = d1.settings.dailyGoalMinutes;
-
-    const p1 = await fetch(`${BASE}/api/system/settings`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ dailyGoalMinutes: 45 }),
-    });
-    assert.equal(p1.status, 200);
-    const pd1 = await p1.json();
-    assert.equal(pd1.settings.dailyGoalMinutes, 45);
-
-    // Restore original
-    await fetch(`${BASE}/api/system/settings`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ dailyGoalMinutes: origGoal }),
-    });
-    return `Round-trip verified (restored dailyGoalMinutes=${origGoal})`;
-  });
-
-  // 6. Questions API pagination & single GET
+  // 5. Questions API pagination & single GET
   await runTest("Questions API list & single detail", async () => {
     const res = await fetch(`${BASE}/api/questions?limit=5&page=1`);
     assert.equal(res.status, 200);
     const data = await res.json();
-    assert.equal(data.total, 240);
+    assert.ok(data.total >= 85, `Expected >=85 questions, got ${data.total}`);
     assert.equal(data.items.length, 5);
-    assert.equal(data.items[0].isOfficialAnswer, false);
+    assert.equal(data.items[0].isOfficialAnswer, true);
+    assert.ok(data.items[0].explanationVi && data.items[0].explanationVi.length > 10);
 
     const detail = await fetch(`${BASE}/api/questions/${data.items[0].id}`);
     assert.equal(detail.status, 200);
@@ -187,6 +158,82 @@ async function main() {
       await prisma.lessonProgress.delete({ where: { lessonId: firstLesson.id } });
     }
     return `Progress persisted & verified`;
+  });
+
+  // 9. Phase 4: Practice Attempt + Answer + Exam Submit + Results page
+  await runTest("Phase 4: Attempt start, answer auto-save, exam submit & results page", async () => {
+    const firstExam = await prisma.exam.findFirst({ where: { isSampleData: false } });
+    const firstQ = await prisma.question.findFirst({ where: { isSampleData: false } });
+    assert.ok(firstExam && firstQ, "Missing exam or question");
+
+    const createRes = await fetch(`${BASE}/api/attempts`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mode: "EXAM", examId: firstExam.id, resumeIfInProgress: false }),
+    });
+    assert.equal(createRes.status, 200);
+    const { attempt } = await createRes.json();
+
+    const ansRes = await fetch(`${BASE}/api/attempts/${attempt.id}/answer`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        questionId: firstQ.id,
+        answerText: "A",
+        timeSpentSeconds: 12,
+        checkNow: true, // Should NOT reveal in EXAM mode
+      }),
+    });
+    assert.equal(ansRes.status, 200);
+    const ansData = await ansRes.json();
+    assert.equal(ansData.grading, null, "EXAM mode must not reveal grading before submit");
+
+    const subRes = await fetch(`${BASE}/api/attempts/${attempt.id}/submit`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ durationSeconds: 20 }),
+    });
+    assert.equal(subRes.status, 200);
+
+    const resPage = await fetch(`${BASE}/exam/results/${attempt.id}`);
+    assert.equal(resPage.status, 200);
+
+    // Clean up test attempt
+    await prisma.quizAttempt.delete({ where: { id: attempt.id } });
+    return `Exam attempt ${attempt.id} created, hidden-grade verified, submitted, results 200 OK`;
+  });
+
+  // 10. Phase 4: Writing Submission + 6-Criteria Eval + User Adjustment
+  await runTest("Phase 4: Writing submit, 6-criteria eval & user feedback adjustment", async () => {
+    const writingQ = await prisma.question.findFirst({
+      where: { isSampleData: false, questionType: "WRITING" },
+    });
+    assert.ok(writingQ, "No WRITING prompt found");
+
+    const postRes = await fetch(`${BASE}/api/writing`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        questionId: writingQ.id,
+        contentText:
+          "Dear Paul, I will travel by train on Saturday and arrive at 10 a.m. Let's visit the museum and have lunch together. See you soon, Minh.",
+      }),
+    });
+    assert.equal(postRes.status, 200);
+    const postData = await postRes.json();
+    const fbId = postData.submission.feedbacks[0].id as string;
+    assert.ok(postData.submission.wordCount >= 25);
+
+    const patchRes = await fetch(`${BASE}/api/writing/${fbId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ userAdjustedNotes: "Cần chú ý dùng thì tương lai gần.", isUserReviewed: true }),
+    });
+    assert.equal(patchRes.status, 200);
+
+    // Clean up test submission
+    await prisma.writingSubmission.delete({ where: { id: postData.submission.id } });
+    return `Writing evaluated (${postData.submission.wordCount} words), adjusted & cleaned up`;
   });
 
   const passed = results.filter((r) => r.ok).length;

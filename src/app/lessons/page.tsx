@@ -89,14 +89,12 @@ export default async function LessonsPage() {
                       <CardDescription className="mt-0.5">{unit.description}</CardDescription>
                     )}
                   </div>
-                  {unit.exam && (
-                    <Link
-                      href={`/courses/review?examId=${unit.exam.id}`}
-                      className="text-xs font-medium text-emerald-700 hover:text-emerald-800 shrink-0"
-                    >
-                      Xem đề gốc liên quan →
-                    </Link>
-                  )}
+                  <Link
+                    href="/practice"
+                    className="text-xs font-medium text-emerald-700 hover:text-emerald-800 shrink-0"
+                  >
+                    Làm Quiz luyện tập →
+                  </Link>
                 </div>
               </CardHeader>
               <CardContent className="space-y-3">
