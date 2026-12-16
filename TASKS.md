@@ -29,8 +29,8 @@
 
 - [x] Chạy OCR toàn bộ 300 trang `KET-đầy đủ.pdf` (lưu ảnh WebP gốc + JSON từng trang + `full_ocr_text.md`). — **Hoàn tất 300/300 trang, 0 lỗi, độ tin cậy TB 96.17%**.
 - [x] Phân tích cấu trúc mục lục thực tế của 300 trang (từ vựng, ngữ pháp, các bộ đề Reading/Writing/Listening, đáp án). — **Đã ánh xạ đầy đủ Reading & Writing Parts 1–9 (trang 1–212) và Listening Parts 1–3 (trang 213–300)**.
-- [ ] Chuyển hóa dữ liệu OCR sang dữ liệu chuẩn hóa (Courses, Exams, ExamParts, Questions, AnswerOptions, CorrectAnswers, LearningConcepts) kèm tham chiếu `pageNumber` & `imagePath` gốc.
-- [ ] Nạp dữ liệu thật vào SQLite và cung cấp màn hình kiểm tra/chỉnh sửa câu hỏi đơn giản khi cần.
+- [x] Chuyển hóa dữ liệu OCR sang dữ liệu chuẩn hóa (`scripts/import_ocr_to_db.ts`): nạp **300 `PdfPage`**, **14 `LearningConcept`**, **1 `Course`**, **12 `Exam` (theo Part)**, **240 `ExamPart`**, **240 `Question`** (giữ nguyên `NEEDS_REVIEW`, không tự bịa đáp án, gắn đầy đủ ảnh gốc & concept).
+- [x] Xây dựng trang **Khóa học & Bộ đề KET** (`/courses`), API `/api/questions` & `/api/questions/[id]`, và màn hình **Kiểm duyệt 2 cột kèm ảnh trang PDF gốc** (`/courses/review`).
 
 ---
 
