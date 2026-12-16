@@ -36,7 +36,7 @@ export function PdfPageViewer({ pageFile, pageNumber }: Props) {
     setZoom(prev ?? ZOOM_STEPS[0]);
   };
 
-  const imgSrc = pageFile ? `/api/storage/pages/${pageFile}` : null;
+  const imgSrc = pageFile ? `/pages/${pageFile}` : null;
 
   return (
     <>

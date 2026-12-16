@@ -1,4 +1,5 @@
 import fs from "fs";
+import path from "path";
 import { NextResponse } from "next/server";
 import { resolveStoragePath } from "@/lib/storage";
 
@@ -12,7 +13,11 @@ export async function GET(
       return NextResponse.json({ error: "Tên tệp ảnh không hợp lệ." }, { status: 400 });
     }
 
-    const fullPath = resolveStoragePath(`pages/${fileName}`);
+    const publicPath = path.join(process.cwd(), "public", "pages", fileName);
+    const fullPath = fs.existsSync(publicPath)
+      ? publicPath
+      : resolveStoragePath(`pages/${fileName}`);
+
     if (!fs.existsSync(fullPath)) {
       return NextResponse.json({ error: "Không tìm thấy ảnh trang PDF." }, { status: 404 });
     }

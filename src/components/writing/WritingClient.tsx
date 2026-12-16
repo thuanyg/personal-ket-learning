@@ -240,7 +240,7 @@ export function WritingClient({ prompts }: { prompts: WritingPrompt[] }) {
                 <div className="overflow-auto max-h-[75vh] rounded-xl border border-slate-200 bg-slate-100 p-2">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
-                    src={`/api/storage/pages/${pageFile}`}
+                    src={`/pages/${pageFile}`}
                     alt={`Trang ${selected.sourcePageNumber}`}
                     className="w-full rounded-lg"
                   />

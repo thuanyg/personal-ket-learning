@@ -4,7 +4,8 @@
   "private": true,
   "scripts": {
     "dev": "next dev --turbopack",
-    "build": "next build",
+    "postinstall": "prisma generate",
+    "build": "prisma generate && next build",
     "start": "next start",
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
@@ -29,6 +30,7 @@
     "recharts": "^2.15.3",
     "remark-gfm": "^4.0.1",
     "tailwind-merge": "^3.3.0",
+    "vercel": "^69.2.0",
     "zod": "^3.25.56"
   },
   "devDependencies": {

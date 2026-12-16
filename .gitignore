@@ -11,6 +11,7 @@ out/
 # Database & Local Storage
 prisma/*.db
 prisma/*.db-journal
+!prisma/ket.db
 storage/pdfs/
 storage/pages/
 storage/ocr/
