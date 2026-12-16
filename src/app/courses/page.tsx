@@ -17,6 +17,18 @@ export default async function CoursesPage() {
       where: { isSampleData: false },
       orderBy: { orderIndex: "asc" },
       include: {
+        learningUnits: {
+          include: {
+            modules: {
+              include: {
+                lessons: {
+                  select: { id: true, titleVi: true },
+                  take: 1,
+                },
+              },
+            },
+          },
+        },
         parts: {
           orderBy: { orderIndex: "asc" },
           include: {
@@ -136,17 +148,28 @@ export default async function CoursesPage() {
               </CardHeader>
               <CardContent className="pt-2 space-y-3">
                 <p className="text-xs text-slate-600 line-clamp-2">{exam.description}</p>
-                <div className="flex items-center justify-between pt-1">
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                   <span className="text-xs text-slate-500">
                     {exam.parts.length} đề luyện tập thực tế
                   </span>
-                  <Link
-                    href={`/courses/review?examId=${exam.id}`}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 hover:text-emerald-800"
-                  >
-                    <CheckCircle2 className="h-3.5 w-3.5" />
-                    Xem & Kiểm duyệt
-                  </Link>
+                  <div className="flex items-center gap-3">
+                    {exam.learningUnits[0]?.modules[0]?.lessons[0] && (
+                      <Link
+                        href={`/lessons/${exam.learningUnits[0].modules[0].lessons[0].id}`}
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-sky-700 hover:text-sky-800"
+                      >
+                        <BookOpen className="h-3.5 w-3.5" />
+                        Học lý thuyết trước
+                      </Link>
+                    )}
+                    <Link
+                      href={`/courses/review?examId=${exam.id}`}
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 hover:text-emerald-800"
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      Xem & Kiểm duyệt
+                    </Link>
+                  </div>
                 </div>
               </CardContent>
             </Card>

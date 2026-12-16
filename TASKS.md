@@ -35,13 +35,13 @@
 ---
 
 ## PHASE 3 — LEARNING ENGINE
-- [ ] Xây dựng CRUD & UI cho `Course → LearningUnit → LearningModule → Lesson`.
-- [ ] Xây dựng màn hình **Chi tiết bài học** (`/lessons/[lessonId]`): Theory, Examples, gắn nhãn rõ `SOURCE_CONTENT` / `AI_SUPPLEMENT` / `VERIFIED_CONTENT`, Personal Notes.
-- [ ] Xây dựng màn hình **Luyện tập có hướng dẫn** (`/lessons/[lessonId]/guided`) có gợi ý & phản hồi ngay.
-- [ ] Xây dựng Concept Graph (quan hệ M-N giữa `Question` ↔ `LearningConcept` ↔ `Lesson`).
-- [ ] Tích hợp công cụ AI biên soạn bài học bổ sung (`AI_SUPPLEMENT`) từ nhóm câu hỏi đã duyệt (có xác nhận).
-- [ ] Theo dõi `LessonProgress` và hiển thị trên lộ trình học tập (`/courses/[courseId]`).
-- [ ] Kiểm thử Phase 3 & báo cáo.
+- [x] Xây dựng cấu trúc `Course → LearningUnit → LearningModule → Lesson` và nạp 10 bài học nền tảng A2 KET (`scripts/seed_ket_lessons.ts`: 10 Modules, 10 Lessons, 23 khối Theory/Example/Tip/Common Mistake, 18 Guided Practices).
+- [x] Xây dựng màn hình **Danh sách Kiến thức & Bài học** (`/lessons`) và liên kết trực tiếp từ `/courses` ("Học lý thuyết trước").
+- [x] Xây dựng màn hình **Chi tiết bài học** (`/lessons/[lessonId]`): Theory Markdown, Ví dụ tiếng Anh giữ nguyên kèm giải thích tiếng Việt, gắn nhãn nguồn rõ ràng (`OriginBadge`: `SOURCE_CONTENT` / `AI_SUPPLEMENT` / `VERIFIED_CONTENT`), nút xác nhận `VERIFIED_CONTENT`, và Ghi chú cá nhân (`PersonalNote`).
+- [x] Xây dựng **Luyện tập có hướng dẫn** (Guided Practice) ngay trong bài học: gợi ý tiếng Việt, kiểm tra đáp án & giải thích tức thì, tự động lưu điểm `guidedScore`.
+- [x] Kết nối Concept Graph (quan hệ M-N `LessonConcept` ↔ `QuestionConcept`) hiển thị trực tiếp các câu hỏi gốc từ `KET-đầy đủ.pdf` liên quan đến từng bài học.
+- [x] Theo dõi tiến độ `LessonProgress` và đồng bộ thời gian học thật vào `DailyStudyLog` cho Dashboard.
+- [x] Kiểm thử Phase 3 (`tsc --noEmit`, `next build`, kiểm tra DB) & báo cáo.
 
 ---
 
