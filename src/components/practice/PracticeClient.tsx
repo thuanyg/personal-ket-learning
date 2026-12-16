@@ -21,6 +21,7 @@ import {
   QuestionInputRenderer,
   type RenderableQuestion,
 } from "@/components/questions/QuestionInputRenderer";
+import { PdfPageViewer } from "@/components/questions/PdfPageViewer";
 import type { GradingResult } from "@/lib/grading/engine";
 
 interface ExamSummary {
@@ -55,7 +56,7 @@ export function PracticeClient({ exams, initialExamId }: Props) {
     Record<string, { grading: GradingResult; explanationVi: string | null }>
   >({});
   const [showHint, setShowHint] = useState(false);
-  const [showSourceImg, setShowSourceImg] = useState(false);
+  const [showSourceImg, setShowSourceImg] = useState(true);
   const [checking, setChecking] = useState(false);
 
   const questionStartRef = useRef<number>(Date.now());
@@ -255,7 +256,7 @@ export function PracticeClient({ exams, initialExamId }: Props) {
           } gap-5 items-start`}
         >
           {/* Main Quiz Card */}
-          <Card className={showSourceImg ? "lg:col-span-7" : "w-full"}>
+          <Card className={showSourceImg ? "lg:col-span-6" : "w-full"}>
             <CardContent className="p-5 sm:p-6 space-y-5">
               {/* Part Header */}
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -406,27 +407,14 @@ export function PracticeClient({ exams, initialExamId }: Props) {
             </CardContent>
           </Card>
 
-          {/* Optional Original PDF Page Reference */}
+          {/* Original PDF Page Reference (Default Open + Zoomable) */}
           {showSourceImg && (
-            <Card className="lg:col-span-5 lg:sticky lg:top-6">
-              <CardContent className="p-4 space-y-2">
-                <p className="text-xs font-bold text-slate-700">
-                  Ảnh trang gốc — KET-đầy đủ.pdf (Trang {current.sourcePageNumber ?? "?"})
-                </p>
-                {pageFile ? (
-                  <div className="overflow-auto max-h-[78vh] rounded-xl border border-slate-200 bg-slate-100 p-2">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={`/api/storage/pages/${pageFile}`}
-                      alt={`Trang PDF ${current.sourcePageNumber}`}
-                      className="w-full rounded-lg"
-                    />
-                  </div>
-                ) : (
-                  <p className="text-xs text-slate-500">Không tìm thấy ảnh trang gốc.</p>
-                )}
-              </CardContent>
-            </Card>
+            <div className="lg:col-span-6">
+              <PdfPageViewer
+                pageFile={pageFile}
+                pageNumber={current.sourcePageNumber}
+              />
+            </div>
           )}
         </div>
       )}
