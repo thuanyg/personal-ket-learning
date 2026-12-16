@@ -58,6 +58,7 @@ export function PracticeClient({ exams, initialExamId }: Props) {
   const [showHint, setShowHint] = useState(false);
   const [showSourceImg, setShowSourceImg] = useState(true);
   const [checking, setChecking] = useState(false);
+  const [checkError, setCheckError] = useState<string | null>(null);
 
   const questionStartRef = useRef<number>(Date.now());
 
@@ -131,23 +132,35 @@ export function PracticeClient({ exams, initialExamId }: Props) {
   }, [questions.length]);
 
   async function saveOrCheck(checkNow: boolean) {
-    if (!current || !attemptId) return;
+    if (!current) return;
     setChecking(true);
+    setCheckError(null);
     try {
+      const activeAttemptId = attemptId || `practice-${examId || "default"}`;
+      if (!attemptId) setAttemptId(activeAttemptId);
+
       const elapsed = Math.max(1, Math.round((Date.now() - questionStartRef.current) / 1000));
-      const res = await fetch(`/api/attempts/${attemptId}/answer`, {
+      const res = await fetch(`/api/attempts/${activeAttemptId}/answer`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           questionId: current.id,
           answerText: answers[current.id] ?? "",
+          examId: examId || undefined,
+          mode: "PRACTICE",
           timeSpentSeconds: elapsed,
           isBookmarked: Boolean(bookmarks[current.id]),
           currentQuestionIndex: idx,
           checkNow,
         }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (checkNow) {
+          setCheckError(data.error ?? "Không thể kiểm tra đáp án. Vui lòng thử lại.");
+        }
+        return;
+      }
       if (checkNow && data.grading) {
         setFeedbackMap((prev) => ({
           ...prev,
@@ -156,6 +169,10 @@ export function PracticeClient({ exams, initialExamId }: Props) {
             explanationVi: data.explanationVi ?? current.explanationVi,
           },
         }));
+      }
+    } catch {
+      if (checkNow) {
+        setCheckError("Mất kết nối máy chủ khi kiểm tra đáp án. Vui lòng thử lại.");
       }
     } finally {
       setChecking(false);
@@ -300,6 +317,14 @@ export function PracticeClient({ exams, initialExamId }: Props) {
               {showHint && current.promptViHint && (
                 <div className="rounded-xl border border-amber-200 bg-amber-50/80 px-4 py-3 text-xs text-amber-900">
                   <strong>Gợi ý:</strong> {current.promptViHint}
+                </div>
+              )}
+
+              {/* API Error Banner */}
+              {checkError && (
+                <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-800 flex items-center gap-2">
+                  <AlertCircle className="h-4 w-4 text-rose-600 shrink-0" />
+                  <span>{checkError}</span>
                 </div>
               )}
 

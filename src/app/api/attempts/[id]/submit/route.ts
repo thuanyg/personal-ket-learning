@@ -6,6 +6,8 @@ import { recordAnswerLearningEffects } from "@/lib/smart-review/mistake-tracker"
 
 const submitSchema = z.object({
   durationSeconds: z.number().int().min(0).max(86400).optional().default(0),
+  examId: z.string().optional(),
+  answers: z.record(z.string(), z.string()).optional(),
 });
 
 export async function POST(
@@ -17,8 +19,53 @@ export async function POST(
     const body = await request.json().catch(() => ({}));
     const parsed = submitSchema.safeParse(body);
     const durationSeconds = parsed.success ? parsed.data.durationSeconds : 0;
+    const examId = parsed.success ? parsed.data.examId : undefined;
+    const submittedAnswers = parsed.success ? parsed.data.answers : undefined;
 
-    const attempt = await prisma.quizAttempt.findUnique({
+    let attempt = await prisma.quizAttempt.findUnique({
+      where: { id: attemptId },
+      include: {
+        userAnswers: {
+          include: {
+            question: { include: { correctAnswers: true } },
+          },
+        },
+      },
+    });
+
+    // Hydrate attempt & answers if this serverless instance has a fresh /tmp/ket.db
+    if (!attempt) {
+      await prisma.quizAttempt.create({
+        data: {
+          id: attemptId,
+          mode: "EXAM",
+          examId: examId ?? null,
+          status: "IN_PROGRESS",
+        },
+      });
+    }
+
+    if (submittedAnswers && Object.keys(submittedAnswers).length > 0) {
+      for (const [questionId, answerText] of Object.entries(submittedAnswers)) {
+        if (!answerText.trim()) continue;
+        const existing = await prisma.userAnswer.findFirst({
+          where: { attemptId, questionId },
+        });
+        if (!existing) {
+          await prisma.userAnswer.create({
+            data: {
+              attemptId,
+              questionId,
+              answerJson: JSON.stringify({ text: answerText }),
+              maxScore: 1,
+              gradingSource: "AUTO",
+            },
+          });
+        }
+      }
+    }
+
+    attempt = await prisma.quizAttempt.findUnique({
       where: { id: attemptId },
       include: {
         userAnswers: {

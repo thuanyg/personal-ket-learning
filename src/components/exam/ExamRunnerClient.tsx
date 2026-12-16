@@ -112,6 +112,8 @@ export function ExamRunnerClient({ exam, questions }: Props) {
       body: JSON.stringify({
         questionId: current.id,
         answerText: answers[current.id] ?? "",
+        examId: exam.id,
+        mode: "EXAM",
         timeSpentSeconds: elapsed,
         isBookmarked: Boolean(bookmarks[current.id]),
         currentQuestionIndex: nextIdx ?? idx,
@@ -143,7 +145,7 @@ export function ExamRunnerClient({ exam, questions }: Props) {
       const res = await fetch(`/api/attempts/${attemptId}/submit`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ durationSeconds }),
+        body: JSON.stringify({ durationSeconds, examId: exam.id, answers }),
       });
       if (res.ok) {
         router.push(`/exam/results/${attemptId}`);

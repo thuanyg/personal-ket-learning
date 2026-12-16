@@ -7,6 +7,8 @@ import { recordAnswerLearningEffects } from "@/lib/smart-review/mistake-tracker"
 const answerSchema = z.object({
   questionId: z.string().min(1),
   answerText: z.string(),
+  examId: z.string().optional(),
+  mode: z.enum(["PRACTICE", "EXAM", "SMART_REVIEW"]).optional().default("PRACTICE"),
   timeSpentSeconds: z.number().int().min(0).max(7200).optional().default(0),
   isBookmarked: z.boolean().optional().default(false),
   currentQuestionIndex: z.number().int().min(0).optional(),
@@ -25,20 +27,34 @@ export async function POST(
       return NextResponse.json({ error: "Dữ liệu câu trả lời không hợp lệ." }, { status: 400 });
     }
 
-    const [attempt, question] = await Promise.all([
+    const [existingAttempt, question] = await Promise.all([
       prisma.quizAttempt.findUnique({ where: { id: attemptId } }),
       prisma.question.findUnique({
         where: { id: parsed.data.questionId },
-        include: { correctAnswers: true },
+        include: {
+          correctAnswers: true,
+          examPart: { select: { examId: true } },
+        },
       }),
     ]);
 
-    if (!attempt) {
-      return NextResponse.json({ error: "Không tìm thấy phiên làm bài." }, { status: 404 });
-    }
     if (!question) {
       return NextResponse.json({ error: "Không tìm thấy câu hỏi." }, { status: 404 });
     }
+
+    // On Vercel Serverless, /api/attempts and /api/attempts/[id]/answer may run in
+    // separate function instances with separate /tmp/ket.db copies. Auto-create the
+    // attempt row in this instance if it doesn't exist yet so grading never 404s.
+    const attempt =
+      existingAttempt ??
+      (await prisma.quizAttempt.create({
+        data: {
+          id: attemptId,
+          mode: parsed.data.mode,
+          examId: parsed.data.examId ?? question.examPart?.examId ?? null,
+          status: "IN_PROGRESS",
+        },
+      }));
 
     // In EXAM mode, NEVER grade/reveal before final submit
     const shouldGrade = attempt.mode !== "EXAM" && parsed.data.checkNow;
