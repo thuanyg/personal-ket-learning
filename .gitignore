@@ -1,0 +1,29 @@
+# Dependencies
+node_modules/
+.next/
+out/
+
+# Environment & Secrets
+.env
+.env.local
+.env.*.local
+
+# Database & Local Storage
+prisma/*.db
+prisma/*.db-journal
+storage/pdfs/
+storage/pages/
+storage/ocr/
+storage/audio/
+storage/backups/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# OS & Logs
+.DS_Store
+Thumbs.db
+*.log
+npm-debug.log*

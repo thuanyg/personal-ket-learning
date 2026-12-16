@@ -1,0 +1,523 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================================
+// NHÓM A: SOURCE DOCUMENTS & OCR PAGES
+// ============================================================================
+
+model SourceDocument {
+  id            String   @id @default(cuid())
+  fileName      String
+  filePath      String
+  fileSizeBytes Int      @default(0)
+  fileHash      String   @unique
+  totalPages    Int      @default(0)
+  status        String   @default("PENDING") // PENDING | PROCESSING | COMPLETED | FAILED
+  isSampleData  Boolean  @default(false)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  pages     PdfPage[]
+  exams     Exam[]
+  questions Question[]
+  logs      ProcessingLog[]
+}
+
+model PdfPage {
+  id              String    @id @default(cuid())
+  documentId      String
+  pageNumber      Int
+  imagePath       String?
+  thumbnailPath   String?
+  hasEmbeddedText Boolean   @default(false)
+  embeddedText    String?
+  ocrText         String?
+  ocrEngine       String?
+  ocrConfidence   Float?
+  pageCategory    String?   // READING_PART_1..9 | LISTENING_PART_1..3 | ANSWER_KEY | VOCAB | OTHER
+  extractedJson   String?
+  status          String    @default("PENDING") // PENDING | PROCESSING | OCR_COMPLETED | EXTRACTION_COMPLETED | NEEDS_REVIEW | APPROVED | FAILED
+  errorMessage    String?
+  processedAt     DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  document  SourceDocument  @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  questions Question[]
+  logs      ProcessingLog[]
+
+  @@unique([documentId, pageNumber])
+  @@index([documentId, status])
+}
+
+model ProcessingLog {
+  id         String   @id @default(cuid())
+  documentId String
+  pageId     String?
+  stage      String   // INSPECT | RENDER | OCR | EXTRACT | IMPORT
+  level      String   @default("INFO") // INFO | WARN | ERROR
+  message    String
+  durationMs Int?
+  createdAt  DateTime @default(now())
+
+  document SourceDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  page     PdfPage?       @relation(fields: [pageId], references: [id], onDelete: SetNull)
+
+  @@index([documentId, createdAt])
+}
+
+// ============================================================================
+// NHÓM B: QUESTION ENGINE (11 DẠNG CÂU HỎI)
+// ============================================================================
+
+model Exam {
+  id               String   @id @default(cuid())
+  sourceDocumentId String?
+  title            String
+  description      String?
+  level            String   @default("A2_KET")
+  timeLimitMinutes Int      @default(70)
+  orderIndex       Int      @default(0)
+  isSampleData     Boolean  @default(false)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  sourceDocument SourceDocument? @relation(fields: [sourceDocumentId], references: [id], onDelete: SetNull)
+  parts          ExamPart[]
+  attempts       QuizAttempt[]
+  learningUnits  LearningUnit[]
+
+  @@index([isSampleData, orderIndex])
+}
+
+model ExamPart {
+  id             String   @id @default(cuid())
+  examId         String
+  partNumber     Int
+  skill          String   // READING | WRITING | LISTENING | GRAMMAR_VOCAB
+  title          String
+  instructionsEn String?
+  instructionsVi String?
+  passageText    String?
+  audioPath      String?
+  pageStart      Int?
+  pageEnd        Int?
+  orderIndex     Int      @default(0)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  exam      Exam       @relation(fields: [examId], references: [id], onDelete: Cascade)
+  questions Question[]
+
+  @@index([examId, orderIndex])
+}
+
+model Question {
+  id               String   @id @default(cuid())
+  examPartId       String?
+  sourceDocumentId String?
+  pdfPageId        String?
+  sourcePageNumber Int?
+  questionNumber   String?
+  // 11 loại: MULTIPLE_CHOICE | TRUE_FALSE | FILL_IN_THE_BLANK | MATCHING |
+  // SENTENCE_REORDERING | SENTENCE_TRANSFORMATION | SHORT_ANSWER |
+  // READING_COMPREHENSION | LISTENING_COMPREHENSION | WRITING | FREE_TEXT
+  questionType     String
+  promptEn         String
+  promptViHint     String?
+  mediaPath        String?
+  gradingMethod    String   @default("AUTO") // AUTO | HYBRID | AI_EVAL
+  metadataJson     String?  // Cấu trúc mở rộng: cặp matching, từ sắp xếp, giới hạn từ, v.v.
+  ocrRawText       String?
+  explanationVi    String?
+  confidenceScore  Float?
+  reviewStatus     String   @default("NEEDS_REVIEW") // NEEDS_REVIEW | APPROVED | REJECTED
+  isOfficialAnswer Boolean  @default(false)
+  contentOrigin    String   @default("SOURCE_CONTENT") // SOURCE_CONTENT | AI_SUPPLEMENT | VERIFIED_CONTENT
+  isSampleData     Boolean  @default(false)
+  orderIndex       Int      @default(0)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  examPart           ExamPart?           @relation(fields: [examPartId], references: [id], onDelete: SetNull)
+  sourceDocument     SourceDocument?     @relation(fields: [sourceDocumentId], references: [id], onDelete: SetNull)
+  pdfPage            PdfPage?            @relation(fields: [pdfPageId], references: [id], onDelete: SetNull)
+  options            AnswerOption[]
+  correctAnswers     CorrectAnswer[]
+  concepts           QuestionConcept[]
+  userAnswers        UserAnswer[]
+  mistakeRecord      MistakeRecord?
+  writingSubmissions WritingSubmission[]
+  vocabularyItems    VocabularyItem[]
+  personalNotes      PersonalNote[]
+
+  @@index([examPartId, orderIndex])
+  @@index([questionType, reviewStatus])
+  @@index([isSampleData])
+}
+
+model AnswerOption {
+  id         String @id @default(cuid())
+  questionId String
+  label      String // A, B, C, D, ..., H
+  contentEn  String
+  matchKey   String?
+  orderIndex Int    @default(0)
+
+  question Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@index([questionId, orderIndex])
+}
+
+model CorrectAnswer {
+  id                   String  @id @default(cuid())
+  questionId           String
+  answerText           String
+  acceptedVariantsJson String? // JSON array các biến thể được chấp nhận
+  isOfficial           Boolean @default(false)
+  sourceNote           String?
+
+  question Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@index([questionId])
+}
+
+// ============================================================================
+// NHÓM C: LEARNING ENGINE & CONCEPT GRAPH
+// ============================================================================
+
+model Course {
+  id           String   @id @default(cuid())
+  titleVi      String
+  description  String?
+  level        String   @default("A2_KET")
+  orderIndex   Int      @default(0)
+  isSampleData Boolean  @default(false)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  units LearningUnit[]
+}
+
+model LearningUnit {
+  id          String   @id @default(cuid())
+  courseId    String
+  examId      String?
+  titleVi     String
+  description String?
+  orderIndex  Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  course  Course           @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  exam    Exam?            @relation(fields: [examId], references: [id], onDelete: SetNull)
+  modules LearningModule[]
+
+  @@index([courseId, orderIndex])
+}
+
+model LearningModule {
+  id          String   @id @default(cuid())
+  unitId      String
+  titleVi     String
+  description String?
+  orderIndex  Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  unit    LearningUnit @relation(fields: [unitId], references: [id], onDelete: Cascade)
+  lessons Lesson[]
+
+  @@index([unitId, orderIndex])
+}
+
+model Lesson {
+  id               String   @id @default(cuid())
+  moduleId         String
+  titleVi          String
+  summaryVi        String?
+  level            String   @default("A2_KET")
+  estimatedMinutes Int      @default(15)
+  orderIndex       Int      @default(0)
+  contentOrigin    String   @default("SOURCE_CONTENT") // SOURCE_CONTENT | AI_SUPPLEMENT | VERIFIED_CONTENT
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  module          LearningModule   @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  contents        LessonContent[]
+  guidedPractices GuidedPractice[]
+  concepts        LessonConcept[]
+  progress        LessonProgress?
+  vocabularyItems VocabularyItem[]
+  personalNotes   PersonalNote[]
+
+  @@index([moduleId, orderIndex])
+}
+
+model LessonContent {
+  id                    String   @id @default(cuid())
+  lessonId              String
+  sectionType           String   // THEORY | EXAMPLE | TIP | COMMON_MISTAKE
+  titleVi               String
+  bodyMarkdown          String
+  englishExample        String?
+  vietnameseExplanation String?
+  contentOrigin         String   @default("SOURCE_CONTENT") // SOURCE_CONTENT | AI_SUPPLEMENT | VERIFIED_CONTENT
+  orderIndex            Int      @default(0)
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  lesson Lesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+
+  @@index([lessonId, orderIndex])
+}
+
+model GuidedPractice {
+  id            String @id @default(cuid())
+  lessonId      String
+  promptEn      String
+  hintVi        String?
+  answerKey     String
+  explanationVi String
+  orderIndex    Int    @default(0)
+
+  lesson Lesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+
+  @@index([lessonId, orderIndex])
+}
+
+model LearningConcept {
+  id            String   @id @default(cuid())
+  slug          String   @unique
+  nameEn        String
+  nameVi        String
+  category      String   // GRAMMAR | VOCABULARY | READING_SKILL | WRITING_SKILL | LISTENING_SKILL
+  descriptionVi String?
+  createdAt     DateTime @default(now())
+
+  questions QuestionConcept[]
+  lessons   LessonConcept[]
+
+  @@index([category])
+}
+
+model QuestionConcept {
+  questionId String
+  conceptId  String
+
+  question Question        @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  concept  LearningConcept @relation(fields: [conceptId], references: [id], onDelete: Cascade)
+
+  @@id([questionId, conceptId])
+}
+
+model LessonConcept {
+  lessonId  String
+  conceptId String
+
+  lesson  Lesson          @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  concept LearningConcept @relation(fields: [conceptId], references: [id], onDelete: Cascade)
+
+  @@id([lessonId, conceptId])
+}
+
+// ============================================================================
+// NHÓM D: QUIZ ATTEMPTS, SMART REVIEW & WRITING
+// ============================================================================
+
+model QuizAttempt {
+  id                   String    @id @default(cuid())
+  mode                 String    // PRACTICE | EXAM | SMART_REVIEW
+  examId               String?
+  status               String    @default("IN_PROGRESS") // IN_PROGRESS | COMPLETED | ABANDONED
+  startedAt            DateTime  @default(now())
+  completedAt          DateTime?
+  durationSeconds      Int       @default(0)
+  autoScore            Float?
+  maxScore             Float?
+  currentQuestionIndex Int       @default(0)
+  updatedAt            DateTime  @updatedAt
+
+  exam               Exam?               @relation(fields: [examId], references: [id], onDelete: SetNull)
+  userAnswers        UserAnswer[]
+  writingSubmissions WritingSubmission[]
+
+  @@index([mode, status])
+  @@index([startedAt])
+}
+
+model UserAnswer {
+  id               String   @id @default(cuid())
+  attemptId        String
+  questionId       String
+  answerJson       String   // JSON lưu linh hoạt cho mọi dạng câu hỏi
+  isCorrect        Boolean?
+  score            Float?
+  maxScore         Float    @default(1)
+  timeSpentSeconds Int      @default(0)
+  isBookmarked     Boolean  @default(false)
+  gradingSource    String   @default("AUTO") // AUTO | HYBRID | AI | MANUAL
+  answeredAt       DateTime @default(now())
+
+  attempt    QuizAttempt  @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  question   Question     @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  aiFeedback AiFeedback[]
+
+  @@index([attemptId])
+  @@index([questionId, answeredAt])
+}
+
+model MistakeRecord {
+  id                      String    @id @default(cuid())
+  questionId              String    @unique
+  wrongCount              Int       @default(1)
+  consecutiveCorrectCount Int       @default(0)
+  masteryTarget           Int       @default(3)
+  status                  String    @default("ACTIVE") // ACTIVE | MASTERED
+  lastWrongAt             DateTime  @default(now())
+  lastReviewedAt          DateTime?
+  updatedAt               DateTime  @updatedAt
+
+  question Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@index([status, wrongCount])
+}
+
+model WritingSubmission {
+  id          String   @id @default(cuid())
+  questionId  String
+  attemptId   String?
+  contentText String
+  wordCount   Int      @default(0)
+  submittedAt DateTime @default(now())
+
+  question  Question     @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  attempt   QuizAttempt? @relation(fields: [attemptId], references: [id], onDelete: SetNull)
+  feedbacks AiFeedback[]
+
+  @@index([questionId, submittedAt])
+}
+
+model AiFeedback {
+  id                     String   @id @default(cuid())
+  writingSubmissionId    String?
+  userAnswerId           String?
+  grammarScore           Float?
+  vocabularyScore        Float?
+  spellingScore          Float?
+  sentenceStructureScore Float?
+  meaningScore           Float?
+  taskCompletionScore    Float?
+  feedbackVi             String
+  correctedTextEn        String?
+  userAdjustedNotes      String?
+  isUserReviewed         Boolean  @default(false)
+  modelUsed              String?
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+
+  writingSubmission WritingSubmission? @relation(fields: [writingSubmissionId], references: [id], onDelete: Cascade)
+  userAnswer        UserAnswer?        @relation(fields: [userAnswerId], references: [id], onDelete: Cascade)
+}
+
+// ============================================================================
+// NHÓM E: VOCABULARY SRS, PROGRESS, NOTES, AI CACHE & SETTINGS
+// ============================================================================
+
+model VocabularyItem {
+  id            String   @id @default(cuid())
+  wordEn        String
+  phonetic      String?
+  partOfSpeech  String?  // noun | verb | adjective | adverb | phrase | other
+  meaningVi     String
+  exampleEn     String?
+  exampleVi     String?
+  lessonId      String?
+  questionId    String?
+  sourceNote    String?
+  personalNote  String?
+  srsStage      Int      @default(0) // 0=Mới, 1=1d, 2=3d, 3=7d, 4=14d, 5=30d
+  nextReviewAt  DateTime @default(now())
+  easeFactor    Float    @default(2.5)
+  correctStreak Int      @default(0)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  lesson   Lesson?           @relation(fields: [lessonId], references: [id], onDelete: SetNull)
+  question Question?         @relation(fields: [questionId], references: [id], onDelete: SetNull)
+  reviews  FlashcardReview[]
+
+  @@index([nextReviewAt])
+  @@index([wordEn])
+}
+
+model FlashcardReview {
+  id           String   @id @default(cuid())
+  vocabularyId String
+  rating       String   // AGAIN | HARD | GOOD | EASY
+  intervalDays Int
+  reviewedAt   DateTime @default(now())
+
+  vocabulary VocabularyItem @relation(fields: [vocabularyId], references: [id], onDelete: Cascade)
+
+  @@index([vocabularyId, reviewedAt])
+}
+
+model LessonProgress {
+  id               String    @id @default(cuid())
+  lessonId         String    @unique
+  status           String    @default("NOT_STARTED") // NOT_STARTED | IN_PROGRESS | COMPLETED
+  guidedScore      Float?
+  timeSpentSeconds Int       @default(0)
+  completedAt      DateTime?
+  updatedAt        DateTime  @updatedAt
+
+  lesson Lesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+}
+
+model PersonalNote {
+  id         String   @id @default(cuid())
+  lessonId   String?
+  questionId String?
+  content    String
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  lesson   Lesson?   @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  question Question? @relation(fields: [questionId], references: [id], onDelete: Cascade)
+}
+
+model AiCache {
+  id           String   @id @default(cuid())
+  cacheKey     String   @unique // SHA-256
+  featureType  String   // TUTOR_EXPLAIN | GRAMMAR_EXPLAIN | VOCAB_EXPLAIN | HYBRID_GRADE | WRITING_EVAL
+  responseJson String
+  modelUsed    String?
+  tokensUsed   Int?
+  createdAt    DateTime @default(now())
+
+  @@index([featureType])
+}
+
+model AppSetting {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
+}
+
+model DailyStudyLog {
+  id                String   @id @default(cuid())
+  studyDate         String   @unique // YYYY-MM-DD (local date)
+  studySeconds      Int      @default(0)
+  questionsAnswered Int      @default(0)
+  questionsCorrect  Int      @default(0)
+  lessonsCompleted  Int      @default(0)
+  vocabReviewed     Int      @default(0)
+  updatedAt         DateTime @updatedAt
+}

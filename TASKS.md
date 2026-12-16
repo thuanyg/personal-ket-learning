@@ -1,0 +1,75 @@
+# TASKS — PERSONAL KET LEARNING SYSTEM
+
+> Tài liệu này được cập nhật liên tục sau mỗi bước triển khai.
+
+---
+
+## PHASE 0 — PHÂN TÍCH VÀ LẬP KẾ HOẠCH
+- [x] Kiểm tra workspace hiện tại và chuyển dự án sang `E:\Workspaces\personal-ket-learning`.
+- [x] Khảo sát trực tiếp file `C:\Users\ThuanHT\Downloads\KET-đầy đủ.pdf` (105.5 MB, 300 trang: 153 trang ảnh scan + 147 trang text layer).
+- [x] Tạo tài liệu `PRD.md`, `ARCHITECTURE.md`, `DATABASE_SCHEMA.md`, `IMPLEMENTATION_PLAN.md`, `TASKS.md`.
+- [x] Cập nhật bỏ web PDF Import Engine & Python FastAPI server theo yêu cầu người dùng.
+
+---
+
+## PHASE 1 — FOUNDATION
+- [x] Khởi tạo dự án Next.js 15 (App Router, TypeScript, Tailwind CSS v4) tại `E:\Workspaces\personal-ket-learning`.
+- [x] Xây dựng Design System (`Button`, `Card`, `Badge`, `Input`, `Progress`, font `Be Vietnam Pro` tiếng Việt).
+- [x] Xây dựng Navigation chính (`AppShell`: Sidebar desktop + Drawer mobile) cho toàn bộ 10 mục điều hướng.
+- [x] Thiết lập Prisma ORM v6 + SQLite (`schema.prisma` đầy đủ 27 bảng chuẩn hóa + migration `init`).
+- [x] Cấu hình Local Storage (`storage/` paths qua `.env`, API phục vụ ảnh trang PDF gốc `/api/storage/pages/[fileName]`).
+- [x] Xây dựng màn hình **Settings** (`/settings`) + API đọc/lưu `AppSetting`, kiểm tra kết nối OpenAI/Local Storage, **Backup (`VACUUM INTO`) & Restore an toàn**.
+- [x] Xây dựng **Dashboard** (`/`) lấy 100% số liệu thực tế từ SQLite (không số liệu giả).
+- [x] Kiểm thử Phase 1 (`tsc --noEmit`, `next build` 14/14 routes, Prisma migration `init`, smoke test Settings + `VACUUM INTO` Backup + 300 OCR/WebP storage).
+
+---
+
+## PHASE 2 — DỮ LIỆU OCR & IMPORT VÀO DATABASE (ĐÃ ĐƠN GIẢN HÓA THEO YÊU CẦU)
+> Ghi chú: Không xây dựng web UI PDF Import Engine & Python FastAPI server. Agent chạy OCR cục bộ trực tiếp bằng `scripts/ocr_ket_pdf.py` (PyMuPDF + RapidOCR), lưu ảnh trang gốc + JSON/Markdown OCR, rồi chuẩn hóa và nạp trực tiếp vào SQLite.
+
+- [x] Chạy OCR toàn bộ 300 trang `KET-đầy đủ.pdf` (lưu ảnh WebP gốc + JSON từng trang + `full_ocr_text.md`). — **Hoàn tất 300/300 trang, 0 lỗi, độ tin cậy TB 96.17%**.
+- [x] Phân tích cấu trúc mục lục thực tế của 300 trang (từ vựng, ngữ pháp, các bộ đề Reading/Writing/Listening, đáp án). — **Đã ánh xạ đầy đủ Reading & Writing Parts 1–9 (trang 1–212) và Listening Parts 1–3 (trang 213–300)**.
+- [ ] Chuyển hóa dữ liệu OCR sang dữ liệu chuẩn hóa (Courses, Exams, ExamParts, Questions, AnswerOptions, CorrectAnswers, LearningConcepts) kèm tham chiếu `pageNumber` & `imagePath` gốc.
+- [ ] Nạp dữ liệu thật vào SQLite và cung cấp màn hình kiểm tra/chỉnh sửa câu hỏi đơn giản khi cần.
+
+---
+
+## PHASE 3 — LEARNING ENGINE
+- [ ] Xây dựng CRUD & UI cho `Course → LearningUnit → LearningModule → Lesson`.
+- [ ] Xây dựng màn hình **Chi tiết bài học** (`/lessons/[lessonId]`): Theory, Examples, gắn nhãn rõ `SOURCE_CONTENT` / `AI_SUPPLEMENT` / `VERIFIED_CONTENT`, Personal Notes.
+- [ ] Xây dựng màn hình **Luyện tập có hướng dẫn** (`/lessons/[lessonId]/guided`) có gợi ý & phản hồi ngay.
+- [ ] Xây dựng Concept Graph (quan hệ M-N giữa `Question` ↔ `LearningConcept` ↔ `Lesson`).
+- [ ] Tích hợp công cụ AI biên soạn bài học bổ sung (`AI_SUPPLEMENT`) từ nhóm câu hỏi đã duyệt (có xác nhận).
+- [ ] Theo dõi `LessonProgress` và hiển thị trên lộ trình học tập (`/courses/[courseId]`).
+- [ ] Kiểm thử Phase 3 & báo cáo.
+
+---
+
+## PHASE 4 — QUIZ & EXAM ENGINE
+- [ ] Xây dựng 11 Question Renderer components: `MULTIPLE_CHOICE`, `TRUE_FALSE`, `FILL_IN_THE_BLANK`, `MATCHING`, `SENTENCE_REORDERING`, `SENTENCE_TRANSFORMATION`, `SHORT_ANSWER`, `READING_COMPREHENSION`, `LISTENING_COMPREHENSION`, `WRITING`, `FREE_TEXT`.
+- [ ] Xây dựng Grading Engine 3 chế độ: Tự động, Kết hợp (Rule + AI), AI Evaluation (6 tiêu chí Writing).
+- [ ] Xây dựng **Practice Mode** (`/practice`): kiểm tra ngay, giải thích, gợi ý, xem ảnh trang PDF gốc, auto-save, Previous/Next, bookmark, điều hướng bàn phím.
+- [ ] Xây dựng **Exam Mode** (`/exam/[examId]`): đồng hồ đếm ngược, bảng câu hỏi, ẩn đáp án đến khi nộp, khôi phục bài làm dở.
+- [ ] Xây dựng màn hình **Kết quả bài thi** (`/exam/results/[attemptId]`).
+- [ ] Xây dựng module **Luyện viết** (`/writing`): đếm từ, chấm AI 6 tiêu chí, cảnh báo điểm tham khảo, cho phép người học tự chỉnh sửa nhận xét AI.
+- [ ] Kiểm thử Phase 4 & báo cáo.
+
+---
+
+## PHASE 5 — PERSONAL LEARNING FEATURES
+- [ ] Xây dựng module **Vocabulary** (`/vocabulary`): thêm từ từ bài học/câu hỏi/thủ công, Flashcards + SRS (1, 3, 7, 14, 30 ngày).
+- [ ] Xây dựng module **Smart Review** (`/review`): tự động gom câu sai, lọc đa chiều, cơ chế thành thạo nhiều lần đúng liên tiếp, liên kết bài học cần ôn.
+- [ ] Xây dựng **Personal AI Tutor** (Drawer ngữ cảnh + `AiCache` + fallback offline).
+- [ ] Xây dựng **Learning Analytics** (`/analytics`): 6 biểu đồ dữ liệu thực + gợi ý hành động cá nhân hóa.
+- [ ] Hoàn thiện **Dashboard** (`/`) với dữ liệu thực tế đầy đủ & Daily Learning Goals.
+- [ ] Kiểm thử Phase 5 & báo cáo.
+
+---
+
+## PHASE 6 — TESTING VÀ TỐI ƯU
+- [ ] Kiểm thử hiệu năng xử lý PDF 105.5 MB (300 trang), độ chính xác OCR và cơ chế Resume/Retry.
+- [ ] Kiểm thử toàn vẹn dữ liệu, chấm điểm đủ 11 dạng câu hỏi, đánh giá Writing.
+- [ ] Kiểm thử khôi phục bài làm dở sau khi tắt/mở ứng dụng và kiểm thử chế độ Offline (không có AI API).
+- [ ] Kiểm thử Backup & Restore database.
+- [ ] Kiểm thử Responsive UI (Desktop & Mobile) và tối ưu trải nghiệm người học.
+- [ ] Báo cáo nghiệm thu hoàn tất dự án.
