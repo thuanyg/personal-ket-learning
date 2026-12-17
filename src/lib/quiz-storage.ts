@@ -25,8 +25,38 @@ export interface ExamSavedState {
   updatedAt: number;
 }
 
+export interface ExamResultItem {
+  id: string;
+  questionId: string;
+  questionNumber: string | null;
+  sourcePageNumber: number | null;
+  promptEn: string;
+  userText: string;
+  expected: string | null;
+  isCorrect: boolean | null;
+  score: number | null;
+  maxScore: number;
+  gradingSource: string;
+  feedbackVi: string | null;
+  explanationVi: string | null;
+  concepts: Array<{ id: string; title: string }>;
+}
+
+export interface ExamResultPayload {
+  attemptId: string;
+  examId: string | null;
+  examTitle: string;
+  completedAt: string;
+  durationSeconds: number;
+  autoScore: number;
+  maxScore: number;
+  totalQuestions: number;
+  items: ExamResultItem[];
+}
+
 const PRACTICE_PREFIX = "ket_practice_state_v1:";
 const EXAM_PREFIX = "ket_exam_state_v1:";
+const EXAM_RESULT_PREFIX = "ket_exam_result_v1:";
 
 function isBrowser(): boolean {
   return typeof window !== "undefined" && typeof window.localStorage !== "undefined";
@@ -120,6 +150,29 @@ export function clearExamState(examId: string): void {
     window.localStorage.removeItem(`${EXAM_PREFIX}${examId}`);
   } catch {
     // Ignore
+  }
+}
+
+export function saveExamResult(result: ExamResultPayload): void {
+  if (!isBrowser() || !result.attemptId) return;
+  try {
+    window.localStorage.setItem(
+      `${EXAM_RESULT_PREFIX}${result.attemptId}`,
+      JSON.stringify(result)
+    );
+  } catch {
+    // Ignore quota errors
+  }
+}
+
+export function loadExamResult(attemptId: string): ExamResultPayload | null {
+  if (!isBrowser() || !attemptId) return null;
+  try {
+    const raw = window.localStorage.getItem(`${EXAM_RESULT_PREFIX}${attemptId}`);
+    if (!raw) return null;
+    return JSON.parse(raw) as ExamResultPayload;
+  } catch {
+    return null;
   }
 }
 

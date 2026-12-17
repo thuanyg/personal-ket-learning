@@ -21,6 +21,7 @@ import {
 import {
   clearExamState,
   loadExamState,
+  saveExamResult,
   saveExamState,
 } from "@/lib/quiz-storage";
 
@@ -57,6 +58,7 @@ export function ExamRunnerClient({ exam, questions }: Props) {
   const [secondsLeft, setSecondsLeft] = useState(exam.timeLimitMinutes * 60);
   const [showImage, setShowImage] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
   const startedAtRef = useRef<number>(Date.now());
@@ -175,18 +177,26 @@ export function ExamRunnerClient({ exam, questions }: Props) {
     if (!confirmed) return;
 
     setSubmitting(true);
+    setSubmitError(null);
     try {
-      await autoSaveCurrent(idx);
       const durationSeconds = Math.max(1, Math.round((Date.now() - startedAtRef.current) / 1000));
       const res = await fetch(`/api/attempts/${attemptId}/submit`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ durationSeconds, examId: exam.id, answers }),
       });
+      const data = await res.json().catch(() => ({}));
       if (res.ok) {
+        if (data.result) {
+          saveExamResult(data.result);
+        }
         clearExamState(exam.id);
         router.push(`/exam/results/${attemptId}`);
+      } else {
+        setSubmitError(data.error ?? "Không thể chấm điểm bài thi. Vui lòng thử lại.");
       }
+    } catch {
+      setSubmitError("Mất kết nối máy chủ khi nộp bài. Vui lòng bấm Nộp bài lại.");
     } finally {
       setSubmitting(false);
     }
@@ -209,6 +219,11 @@ export function ExamRunnerClient({ exam, questions }: Props) {
 
   return (
     <div className="space-y-5">
+      {submitError && (
+        <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+          {submitError}
+        </div>
+      )}
       {/* Sticky Exam Topbar */}
       <Card className="border-emerald-200 bg-white">
         <CardContent className="p-4 flex flex-wrap items-center justify-between gap-3">

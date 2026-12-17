@@ -24,18 +24,11 @@ export async function POST(
 
     let attempt = await prisma.quizAttempt.findUnique({
       where: { id: attemptId },
-      include: {
-        userAnswers: {
-          include: {
-            question: { include: { correctAnswers: true } },
-          },
-        },
-      },
     });
 
-    // Hydrate attempt & answers if this serverless instance has a fresh /tmp/ket.db
+    // Hydrate attempt if this serverless instance has a fresh /tmp/ket.db
     if (!attempt) {
-      await prisma.quizAttempt.create({
+      attempt = await prisma.quizAttempt.create({
         data: {
           id: attemptId,
           mode: "EXAM",
@@ -45,13 +38,20 @@ export async function POST(
       });
     }
 
+    const resolvedExamId = examId ?? attempt.examId ?? undefined;
+
+    // Upsert every answer submitted by client (updating existing rows too!)
     if (submittedAnswers && Object.keys(submittedAnswers).length > 0) {
       for (const [questionId, answerText] of Object.entries(submittedAnswers)) {
-        if (!answerText.trim()) continue;
         const existing = await prisma.userAnswer.findFirst({
           where: { attemptId, questionId },
         });
-        if (!existing) {
+        if (existing) {
+          await prisma.userAnswer.update({
+            where: { id: existing.id },
+            data: { answerJson: JSON.stringify({ text: answerText }) },
+          });
+        } else if (answerText.trim().length > 0) {
           await prisma.userAnswer.create({
             data: {
               attemptId,
@@ -65,76 +65,191 @@ export async function POST(
       }
     }
 
-    attempt = await prisma.quizAttempt.findUnique({
-      where: { id: attemptId },
-      include: {
-        userAnswers: {
+    const exam = resolvedExamId
+      ? await prisma.exam.findUnique({
+          where: { id: resolvedExamId },
           include: {
-            question: { include: { correctAnswers: true } },
+            parts: {
+              orderBy: { orderIndex: "asc" },
+              include: {
+                questions: {
+                  orderBy: { orderIndex: "asc" },
+                  include: {
+                    correctAnswers: true,
+                    concepts: { include: { concept: true } },
+                  },
+                },
+              },
+            },
+          },
+        })
+      : null;
+
+    const existingUserAnswers = await prisma.userAnswer.findMany({
+      where: { attemptId },
+      include: {
+        question: {
+          include: {
+            correctAnswers: true,
+            concepts: { include: { concept: true } },
           },
         },
       },
     });
+    const uaByQuestionId = new Map(existingUserAnswers.map((ua) => [ua.questionId, ua]));
 
-    if (!attempt) {
-      return NextResponse.json({ error: "Không tìm thấy bài thi." }, { status: 404 });
-    }
+    // Build ordered list of all questions in the exam (fallback to answered questions if no exam)
+    const examQuestions = exam
+      ? exam.parts.flatMap((p) => p.questions)
+      : existingUserAnswers.map((ua) => ua.question);
 
     let totalScore = 0;
     let totalMax = 0;
+    const resultItems = [];
 
-    for (const ua of attempt.userAnswers) {
+    for (const question of examQuestions) {
+      const ua = uaByQuestionId.get(question.id);
       let answerText = "";
-      try {
-        const obj = JSON.parse(ua.answerJson) as { text?: string };
-        answerText = obj.text ?? "";
-      } catch {
-        answerText = ua.answerJson;
+      if (submittedAnswers && typeof submittedAnswers[question.id] === "string") {
+        answerText = submittedAnswers[question.id];
+      } else if (ua) {
+        try {
+          const obj = JSON.parse(ua.answerJson) as { text?: string };
+          answerText = obj.text ?? "";
+        } catch {
+          answerText = ua.answerJson;
+        }
       }
 
-      const grading = await gradeUserAnswer({
-        questionId: ua.questionId,
-        questionType: ua.question.questionType,
-        gradingMethod: ua.question.gradingMethod,
-        promptEn: ua.question.promptEn,
-        userAnswer: answerText,
-        correctAnswers: ua.question.correctAnswers,
-      });
+      const trimmed = answerText.trim();
+      const expected = question.correctAnswers[0]?.answerText ?? null;
 
-      await prisma.userAnswer.update({
-        where: { id: ua.id },
-        data: {
-          isCorrect: grading.isCorrect,
-          score: grading.score,
-          maxScore: grading.maxScore,
-          gradingSource: grading.gradingSource,
-        },
-      });
+      let grading: {
+        isCorrect: boolean | null;
+        score: number | null;
+        maxScore: number;
+        gradingSource: string;
+        feedbackVi: string | null;
+      };
+
+      if (!trimmed) {
+        const hasKey = question.correctAnswers.length > 0;
+        const isWriting =
+          question.gradingMethod === "AI_EVAL" ||
+          question.questionType === "WRITING" ||
+          question.questionType === "FREE_TEXT";
+        grading = {
+          isCorrect: hasKey && !isWriting ? false : null,
+          score: hasKey && !isWriting ? 0 : null,
+          maxScore: isWriting ? 5 : 1,
+          gradingSource: isWriting ? "AI" : "AUTO",
+          feedbackVi: "Bạn đã bỏ trống câu này.",
+        };
+      } else {
+        const g = await gradeUserAnswer({
+          questionId: question.id,
+          questionType: question.questionType,
+          gradingMethod: question.gradingMethod,
+          promptEn: question.promptEn,
+          userAnswer: answerText,
+          correctAnswers: question.correctAnswers,
+        });
+        grading = {
+          isCorrect: g.isCorrect,
+          score: g.score,
+          maxScore: g.maxScore,
+          gradingSource: g.gradingSource,
+          feedbackVi: g.feedbackVi,
+        };
+      }
+
+      if (ua) {
+        await prisma.userAnswer.update({
+          where: { id: ua.id },
+          data: {
+            answerJson: JSON.stringify({ text: answerText }),
+            isCorrect: grading.isCorrect,
+            score: grading.score,
+            maxScore: grading.maxScore,
+            gradingSource: grading.gradingSource,
+          },
+        });
+      } else {
+        await prisma.userAnswer.create({
+          data: {
+            attemptId,
+            questionId: question.id,
+            answerJson: JSON.stringify({ text: answerText }),
+            isCorrect: grading.isCorrect,
+            score: grading.score,
+            maxScore: grading.maxScore,
+            gradingSource: grading.gradingSource,
+          },
+        });
+      }
 
       if (grading.score !== null) {
         totalScore += grading.score;
         totalMax += grading.maxScore;
       }
 
-      await recordAnswerLearningEffects({
-        questionId: ua.questionId,
+      if (trimmed) {
+        await recordAnswerLearningEffects({
+          questionId: question.id,
+          isCorrect: grading.isCorrect,
+          timeSpentSeconds: ua?.timeSpentSeconds ?? 0,
+        }).catch(() => {});
+      }
+
+      resultItems.push({
+        id: ua?.id ?? `${attemptId}-${question.id}`,
+        questionId: question.id,
+        questionNumber: question.questionNumber,
+        sourcePageNumber: question.sourcePageNumber,
+        promptEn: question.promptEn,
+        userText: answerText,
+        expected,
         isCorrect: grading.isCorrect,
-        timeSpentSeconds: ua.timeSpentSeconds,
+        score: grading.score,
+        maxScore: grading.maxScore,
+        gradingSource: grading.gradingSource,
+        feedbackVi: grading.feedbackVi,
+        explanationVi: question.explanationVi,
+        concepts: question.concepts.map((c) => ({
+          id: c.concept.id,
+          title: c.concept.nameEn,
+        })),
       });
     }
+
+    const completedAt = new Date();
+    const roundedScore = Math.round(totalScore * 10) / 10;
 
     const completed = await prisma.quizAttempt.update({
       where: { id: attemptId },
       data: {
         status: "COMPLETED",
-        completedAt: new Date(),
+        completedAt,
         durationSeconds,
-        autoScore: Math.round(totalScore * 10) / 10,
+        autoScore: roundedScore,
         maxScore: totalMax,
       },
     });
 
-    return NextResponse.json({ attempt: completed });
+    return NextResponse.json({
+      attempt: completed,
+      result: {
+        attemptId,
+        examId: resolvedExamId ?? null,
+        examTitle: exam?.title ?? "KET Exam",
+        completedAt: completedAt.toISOString(),
+        durationSeconds,
+        autoScore: roundedScore,
+        maxScore: totalMax,
+        totalQuestions: resultItems.length,
+        items: resultItems,
+      },
+    });
   } catch (err) {
     console.error("POST /api/attempts/[id]/submit error:", err);
     return NextResponse.json({ error: "Không thể nộp bài thi." }, { status: 500 });
