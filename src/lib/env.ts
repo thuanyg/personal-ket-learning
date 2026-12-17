@@ -4,6 +4,9 @@ import { z } from "zod";
 const envSchema = z.object({
   DATABASE_URL: z.string().min(1).default("file:./dev.db"),
   STORAGE_ROOT: z.string().min(1).default("./storage"),
+  GEMINI_API_KEY: z.string().optional().default(""),
+  GOOGLE_API_KEY: z.string().optional().default(""),
+  GEMINI_MODEL: z.string().min(1).default("gemini-2.5-flash"),
   OPENAI_API_KEY: z.string().optional().default(""),
   OPENAI_MODEL: z.string().min(1).default("gpt-4o-mini"),
 });
@@ -24,6 +27,19 @@ export function getStorageRoot(): string {
     : path.resolve(process.cwd(), STORAGE_ROOT);
 }
 
+export function getGeminiApiKey(): string {
+  const env = getEnv();
+  return (env.GEMINI_API_KEY || env.GOOGLE_API_KEY).trim();
+}
+
+export function hasGeminiKey(): boolean {
+  return getGeminiApiKey().length > 0;
+}
+
 export function hasOpenAiKey(): boolean {
   return getEnv().OPENAI_API_KEY.trim().length > 0;
+}
+
+export function hasAnyAiKey(): boolean {
+  return hasGeminiKey() || hasOpenAiKey();
 }

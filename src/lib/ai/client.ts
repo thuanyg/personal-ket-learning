@@ -1,7 +1,7 @@
 import crypto from "crypto";
 import OpenAI from "openai";
 import { prisma } from "@/lib/db";
-import { getEnv, hasOpenAiKey } from "@/lib/env";
+import { getEnv, getGeminiApiKey, hasGeminiKey, hasOpenAiKey } from "@/lib/env";
 import { getAppSettings } from "@/lib/settings";
 
 export type AiFeatureType =
@@ -18,6 +18,64 @@ export function buildCacheKey(featureType: AiFeatureType, payload: unknown): str
     .digest("hex");
 }
 
+function stripMarkdownJsonFence(raw: string): string {
+  const trimmed = raw.trim();
+  if (trimmed.startsWith("```")) {
+    return trimmed.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim();
+  }
+  return trimmed;
+}
+
+async function callGeminiJson(params: {
+  apiKey: string;
+  model: string;
+  systemPrompt: string;
+  userPrompt: string;
+}): Promise<{ raw: string; tokensUsed: number | null; modelUsed: string }> {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+    params.model
+  )}:generateContent?key=${encodeURIComponent(params.apiKey)}`;
+
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      systemInstruction: {
+        parts: [{ text: params.systemPrompt }],
+      },
+      contents: [
+        {
+          role: "user",
+          parts: [{ text: params.userPrompt }],
+        },
+      ],
+      generationConfig: {
+        temperature: 0.2,
+        responseMimeType: "application/json",
+      },
+    }),
+  });
+
+  if (!res.ok) {
+    const errBody = await res.text().catch(() => "");
+    throw new Error(`Gemini API HTTP ${res.status}: ${errBody.slice(0, 300)}`);
+  }
+
+  const json = (await res.json()) as {
+    candidates?: Array<{
+      content?: { parts?: Array<{ text?: string }> };
+    }>;
+    usageMetadata?: { totalTokenCount?: number };
+  };
+
+  const text = json.candidates?.[0]?.content?.parts?.[0]?.text ?? "{}";
+  return {
+    raw: stripMarkdownJsonFence(text),
+    tokensUsed: json.usageMetadata?.totalTokenCount ?? null,
+    modelUsed: params.model,
+  };
+}
+
 export async function callAiJson<T>(params: {
   featureType: AiFeatureType;
   cachePayload: unknown;
@@ -28,22 +86,25 @@ export async function callAiJson<T>(params: {
   const cacheKey = buildCacheKey(params.featureType, params.cachePayload);
 
   // 1. Check AiCache first (0 cost, instant)
-  const cached = await prisma.aiCache.findUnique({ where: { cacheKey } });
-  if (cached) {
-    try {
+  try {
+    const cached = await prisma.aiCache.findUnique({ where: { cacheKey } });
+    if (cached) {
       return {
         data: JSON.parse(cached.responseJson) as T,
         fromCache: true,
         offline: false,
         modelUsed: cached.modelUsed ?? "cache",
       };
-    } catch {
-      // ignore corrupted cache entry
     }
+  } catch {
+    // ignore cache read error
   }
 
-  // 2. Graceful offline fallback if no API key
-  if (!hasOpenAiKey()) {
+  // 2. Graceful offline fallback if neither Gemini nor OpenAI API key is configured
+  const useGemini = hasGeminiKey();
+  const useOpenAi = !useGemini && hasOpenAiKey();
+
+  if (!useGemini && !useOpenAi) {
     return {
       data: params.fallback(),
       fromCache: false,
@@ -52,44 +113,85 @@ export async function callAiJson<T>(params: {
     };
   }
 
-  // 3. Call OpenAI API with JSON object response
+  // 3. Call Gemini (preferred free tier) or OpenAI with JSON output
   try {
     const env = getEnv();
-    const settings = await getAppSettings();
-    const model = settings.openaiModel || env.OPENAI_MODEL || "gpt-4o-mini";
-    const client = new OpenAI({ apiKey: env.OPENAI_API_KEY });
+    let raw = "{}";
+    let modelUsed = "";
+    let tokensUsed: number | null = null;
 
-    const completion = await client.chat.completions.create({
-      model,
-      temperature: 0.2,
-      response_format: { type: "json_object" },
-      messages: [
-        { role: "system", content: params.systemPrompt },
-        { role: "user", content: params.userPrompt },
-      ],
-    });
+    if (useGemini) {
+      const apiKey = getGeminiApiKey();
+      const primaryModel = env.GEMINI_MODEL || "gemini-2.5-flash";
+      try {
+        const gRes = await callGeminiJson({
+          apiKey,
+          model: primaryModel,
+          systemPrompt: params.systemPrompt,
+          userPrompt: params.userPrompt,
+        });
+        raw = gRes.raw;
+        modelUsed = gRes.modelUsed;
+        tokensUsed = gRes.tokensUsed;
+      } catch (primaryErr) {
+        if (primaryModel !== "gemini-2.0-flash") {
+          const fallbackRes = await callGeminiJson({
+            apiKey,
+            model: "gemini-2.0-flash",
+            systemPrompt: params.systemPrompt,
+            userPrompt: params.userPrompt,
+          });
+          raw = fallbackRes.raw;
+          modelUsed = fallbackRes.modelUsed;
+          tokensUsed = fallbackRes.tokensUsed;
+        } else {
+          throw primaryErr;
+        }
+      }
+    } else {
+      const settings = await getAppSettings();
+      const model = settings.openaiModel || env.OPENAI_MODEL || "gpt-4o-mini";
+      const client = new OpenAI({ apiKey: env.OPENAI_API_KEY });
 
-    const raw = completion.choices[0]?.message?.content ?? "{}";
+      const completion = await client.chat.completions.create({
+        model,
+        temperature: 0.2,
+        response_format: { type: "json_object" },
+        messages: [
+          { role: "system", content: params.systemPrompt },
+          { role: "user", content: params.userPrompt },
+        ],
+      });
+
+      raw = stripMarkdownJsonFence(completion.choices[0]?.message?.content ?? "{}");
+      modelUsed = model;
+      tokensUsed = completion.usage?.total_tokens ?? null;
+    }
+
     const parsed = JSON.parse(raw) as T;
-    const tokensUsed = completion.usage?.total_tokens ?? null;
 
-    await prisma.aiCache.upsert({
-      where: { cacheKey },
-      update: { responseJson: raw, modelUsed: model, tokensUsed },
-      create: {
-        cacheKey,
-        featureType: params.featureType,
-        responseJson: raw,
-        modelUsed: model,
-        tokensUsed,
-      },
-    });
+    // Best-effort cache write (never fail grading if cache write errors)
+    try {
+      await prisma.aiCache.upsert({
+        where: { cacheKey },
+        update: { responseJson: raw, modelUsed, tokensUsed },
+        create: {
+          cacheKey,
+          featureType: params.featureType,
+          responseJson: raw,
+          modelUsed,
+          tokensUsed,
+        },
+      });
+    } catch {
+      // ignore cache write error
+    }
 
     return {
       data: parsed,
       fromCache: false,
       offline: false,
-      modelUsed: model,
+      modelUsed,
     };
   } catch (err) {
     console.warn(`AI call failed (${params.featureType}), using offline fallback:`, err);

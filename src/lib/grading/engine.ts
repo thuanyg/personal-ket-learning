@@ -106,7 +106,7 @@ export async function evaluateWriting(params: {
         meaningScore: base,
         taskCompletionScore: lengthOk ? 4 : 2.5,
         feedbackVi:
-          `[Chế độ Offline — Chưa cấu hình OpenAI API Key]\n` +
+          `[Chế độ Offline — Chưa cấu hình Gemini / OpenAI API Key]\n` +
           `• Độ dài hiện tại: ${words} từ (mục tiêu KET Part 9: ${minW}–${maxW} từ). ${
             words < minW
               ? "Bài viết còn hơi ngắn, hãy bổ sung thêm ý để trả lời đủ 3 yêu cầu đề bài."
@@ -117,7 +117,7 @@ export async function evaluateWriting(params: {
               ? "Có viết hoa đầu câu và dấu câu kết thúc tốt."
               : "Chú ý viết hoa chữ cái đầu câu và thêm dấu chấm/dấu hỏi cuối câu."
           }\n` +
-          `• Lưu ý: Khi cấu hình OPENAI_API_KEY trong .env, AI Tutor sẽ sửa lỗi ngữ pháp chi tiết từng câu. Điểm này chỉ mang tính tham khảo.`,
+          `• Lưu ý: Hãy cấu hình GEMINI_API_KEY (miễn phí tại aistudio.google.com) hoặc OPENAI_API_KEY để AI Tutor sửa lỗi ngữ pháp chi tiết từng câu. Điểm này chỉ mang tính tham khảo.`,
         correctedTextEn: params.contentText.trim(),
         isOfflineHeuristic: true,
       };
