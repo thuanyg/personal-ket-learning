@@ -18,6 +18,11 @@ import {
   QuestionInputRenderer,
   type RenderableQuestion,
 } from "@/components/questions/QuestionInputRenderer";
+import {
+  clearExamState,
+  loadExamState,
+  saveExamState,
+} from "@/lib/quiz-storage";
 
 interface Props {
   exam: {
@@ -56,9 +61,11 @@ export function ExamRunnerClient({ exam, questions }: Props) {
 
   const startedAtRef = useRef<number>(Date.now());
   const questionStartRef = useRef<number>(Date.now());
+  const hydratedRef = useRef<boolean>(false);
 
-  // Initialize or resume IN_PROGRESS exam attempt
+  // Initialize or resume IN_PROGRESS exam attempt (merged with localStorage for Vercel persistence)
   useEffect(() => {
+    const localSaved = loadExamState(exam.id);
     fetch("/api/attempts", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -70,26 +77,55 @@ export function ExamRunnerClient({ exam, questions }: Props) {
     })
       .then((r) => r.json())
       .then((data) => {
-        if (data.attempt) {
-          setAttemptId(data.attempt.id);
-          setIdx(Math.min(data.attempt.currentQuestionIndex ?? 0, Math.max(0, questions.length - 1)));
-          const ans: Record<string, string> = {};
-          const bm: Record<string, boolean> = {};
-          for (const ua of data.attempt.userAnswers ?? []) {
-            try {
-              const p = JSON.parse(ua.answerJson) as { text?: string };
-              if (p.text) ans[ua.questionId] = p.text;
-            } catch {
-              // ignore
-            }
-            if (ua.isBookmarked) bm[ua.questionId] = true;
+        const serverAns: Record<string, string> = {};
+        const serverBm: Record<string, boolean> = {};
+        for (const ua of data.attempt?.userAnswers ?? []) {
+          try {
+            const p = JSON.parse(ua.answerJson) as { text?: string };
+            if (p.text) serverAns[ua.questionId] = p.text;
+          } catch {
+            // ignore
           }
-          setAnswers(ans);
-          setBookmarks(bm);
+          if (ua.isBookmarked) serverBm[ua.questionId] = true;
         }
+        const resolvedAttemptId = localSaved?.attemptId ?? data.attempt?.id ?? `exam-${exam.id}`;
+        setAttemptId(resolvedAttemptId);
+
+        const savedIdx = localSaved?.currentIndex ?? data.attempt?.currentQuestionIndex ?? 0;
+        setIdx(Math.min(Math.max(0, savedIdx), Math.max(0, questions.length - 1)));
+        setAnswers({ ...serverAns, ...(localSaved?.answers ?? {}) });
+        setBookmarks({ ...serverBm, ...(localSaved?.bookmarks ?? {}) });
+        if (localSaved && localSaved.secondsLeft > 0) {
+          setSecondsLeft(localSaved.secondsLeft);
+        }
+        hydratedRef.current = true;
+      })
+      .catch(() => {
+        if (localSaved) {
+          setAttemptId(localSaved.attemptId ?? `exam-${exam.id}`);
+          setIdx(Math.min(Math.max(0, localSaved.currentIndex), Math.max(0, questions.length - 1)));
+          setAnswers(localSaved.answers);
+          setBookmarks(localSaved.bookmarks);
+          if (localSaved.secondsLeft > 0) setSecondsLeft(localSaved.secondsLeft);
+        }
+        hydratedRef.current = true;
       })
       .finally(() => setLoading(false));
   }, [exam.id, questions.length]);
+
+  // Auto-persist exam progress to localStorage
+  useEffect(() => {
+    if (loading || !hydratedRef.current || submitting) return;
+    saveExamState({
+      examId: exam.id,
+      attemptId,
+      currentIndex: idx,
+      answers,
+      bookmarks,
+      secondsLeft,
+      updatedAt: Date.now(),
+    });
+  }, [exam.id, loading, submitting, attemptId, idx, answers, bookmarks, secondsLeft]);
 
   // Countdown timer
   useEffect(() => {
@@ -148,6 +184,7 @@ export function ExamRunnerClient({ exam, questions }: Props) {
         body: JSON.stringify({ durationSeconds, examId: exam.id, answers }),
       });
       if (res.ok) {
+        clearExamState(exam.id);
         router.push(`/exam/results/${attemptId}`);
       }
     } finally {

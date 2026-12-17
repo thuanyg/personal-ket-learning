@@ -9,6 +9,7 @@ import {
   FileImage,
   HelpCircle,
   Loader2,
+  RotateCcw,
   SkipForward,
   XCircle,
   AlertCircle,
@@ -23,6 +24,11 @@ import {
 } from "@/components/questions/QuestionInputRenderer";
 import { PdfPageViewer } from "@/components/questions/PdfPageViewer";
 import type { GradingResult } from "@/lib/grading/engine";
+import {
+  clearPracticeState,
+  loadPracticeState,
+  savePracticeState,
+} from "@/lib/quiz-storage";
 
 interface ExamSummary {
   id: string;
@@ -59,11 +65,15 @@ export function PracticeClient({ exams, initialExamId }: Props) {
   const [showSourceImg, setShowSourceImg] = useState(true);
   const [checking, setChecking] = useState(false);
   const [checkError, setCheckError] = useState<string | null>(null);
+  const [resumedBanner, setResumedBanner] = useState<string | null>(null);
 
   const questionStartRef = useRef<number>(Date.now());
+  const hydratedExamRef = useRef<string | null>(null);
 
   const loadData = useCallback(async () => {
     setLoading(true);
+    setResumedBanner(null);
+    hydratedExamRef.current = null;
     try {
       const qs = new URLSearchParams();
       if (examId) qs.set("examId", examId);
@@ -85,25 +95,50 @@ export function PracticeClient({ exams, initialExamId }: Props) {
 
       const qData = await qRes.json();
       const attData = await attRes.json();
+      const loadedQuestions: RenderableQuestion[] = qData.items ?? [];
 
-      setQuestions(qData.items ?? []);
+      setQuestions(loadedQuestions);
       setAttemptId(attData.attempt?.id ?? null);
-      setIdx(0);
-      setFeedbackMap({});
 
-      const restoredAns: Record<string, string> = {};
-      const restoredBm: Record<string, boolean> = {};
+      // Merge server attempt answers + localStorage saved state (localStorage wins for instant resume on Vercel)
+      const serverAns: Record<string, string> = {};
+      const serverBm: Record<string, boolean> = {};
       for (const ua of attData.attempt?.userAnswers ?? []) {
         try {
           const parsed = JSON.parse(ua.answerJson) as { text?: string };
-          if (parsed.text) restoredAns[ua.questionId] = parsed.text;
+          if (parsed.text) serverAns[ua.questionId] = parsed.text;
         } catch {
           // ignore
         }
-        if (ua.isBookmarked) restoredBm[ua.questionId] = true;
+        if (ua.isBookmarked) serverBm[ua.questionId] = true;
       }
-      setAnswers(restoredAns);
-      setBookmarks(restoredBm);
+
+      const localSaved = examId ? loadPracticeState(examId) : null;
+      const mergedAns = { ...serverAns, ...(localSaved?.answers ?? {}) };
+      const mergedBm = { ...serverBm, ...(localSaved?.bookmarks ?? {}) };
+      const mergedFeedback = localSaved?.feedbackMap ?? {};
+
+      const maxIdx = Math.max(0, loadedQuestions.length - 1);
+      const savedIdx =
+        localSaved?.currentIndex ??
+        (typeof attData.attempt?.currentQuestionIndex === "number"
+          ? attData.attempt.currentQuestionIndex
+          : 0);
+      const restoredIdx = Math.min(Math.max(0, savedIdx), maxIdx);
+
+      setAnswers(mergedAns);
+      setBookmarks(mergedBm);
+      setFeedbackMap(mergedFeedback);
+      setIdx(restoredIdx);
+
+      const answeredCount = Object.values(mergedAns).filter((v) => v.trim().length > 0).length;
+      if (answeredCount > 0 || restoredIdx > 0) {
+        setResumedBanner(
+          `Đã khôi phục tiến độ: câu ${restoredIdx + 1}/${loadedQuestions.length} (${answeredCount} câu đã trả lời)`
+        );
+      }
+
+      hydratedExamRef.current = examId;
     } finally {
       setLoading(false);
     }
@@ -112,6 +147,52 @@ export function PracticeClient({ exams, initialExamId }: Props) {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  // Auto-persist practice progress to localStorage on every state change
+  useEffect(() => {
+    if (!examId || loading || hydratedExamRef.current !== examId || questions.length === 0) {
+      return;
+    }
+    savePracticeState({
+      examId,
+      currentIndex: idx,
+      answers,
+      bookmarks,
+      feedbackMap,
+      totalQuestions: questions.length,
+      updatedAt: Date.now(),
+    });
+  }, [examId, loading, idx, answers, bookmarks, feedbackMap, questions.length]);
+
+  function handleResetQuiz() {
+    if (!examId) return;
+    const confirmed = window.confirm(
+      "Bạn có chắc muốn xóa toàn bộ tiến độ làm bài của đề này và làm lại từ câu 1?"
+    );
+    if (!confirmed) return;
+    clearPracticeState(examId);
+    setIdx(0);
+    setAnswers({});
+    setBookmarks({});
+    setFeedbackMap({});
+    setResumedBanner(null);
+    setCheckError(null);
+    // Start a fresh server attempt in background
+    fetch("/api/attempts", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        mode: "PRACTICE",
+        examId,
+        resumeIfInProgress: false,
+      }),
+    })
+      .then((r) => r.json())
+      .then((d) => {
+        if (d.attempt?.id) setAttemptId(d.attempt.id);
+      })
+      .catch(() => {});
+  }
 
   const current = questions[idx] ?? null;
 
@@ -250,9 +331,68 @@ export function PracticeClient({ exams, initialExamId }: Props) {
                 <Bookmark className="h-3.5 w-3.5" />
               </Button>
             )}
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={handleResetQuiz}
+              title="Làm lại bộ đề này từ câu 1"
+              className="text-slate-500 hover:text-rose-600"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Làm lại</span>
+            </Button>
           </div>
         </div>
         <Progress value={progressPct} className="h-1.5" />
+
+        {/* Resumed notice + Quick Question Navigator */}
+        {!loading && questions.length > 0 && (
+          <div className="space-y-2 pt-1">
+            {resumedBanner && (
+              <div className="flex items-center justify-between gap-2 text-xs text-emerald-700 bg-emerald-50 border border-emerald-200/80 rounded-lg px-3 py-1.5">
+                <span className="font-medium">{resumedBanner}</span>
+                <button
+                  type="button"
+                  onClick={() => setResumedBanner(null)}
+                  className="text-emerald-600 hover:text-emerald-900 font-semibold"
+                >
+                  Đóng
+                </button>
+              </div>
+            )}
+            <div className="flex flex-wrap gap-1.5 max-h-20 overflow-y-auto py-0.5">
+              {questions.map((q, i) => {
+                const fb = feedbackMap[q.id];
+                const isCurrent = i === idx;
+                const hasAns = Boolean((answers[q.id] ?? "").trim());
+                const isRight = fb?.grading.isCorrect === true;
+                const isWrong = fb?.grading.isCorrect === false;
+                return (
+                  <button
+                    key={q.id}
+                    type="button"
+                    onClick={() => setIdx(i)}
+                    title={`Câu ${i + 1}${q.questionNumber ? ` (${q.questionNumber})` : ""}`}
+                    className={`h-7 min-w-7 px-1.5 rounded-lg text-[11px] font-bold border transition-all cursor-pointer ${
+                      isCurrent
+                        ? "ring-2 ring-indigo-500 border-indigo-600 bg-indigo-600 text-white"
+                        : isRight
+                          ? "border-emerald-300 bg-emerald-100 text-emerald-800 hover:bg-emerald-200"
+                          : isWrong
+                            ? "border-rose-300 bg-rose-100 text-rose-800 hover:bg-rose-200"
+                            : hasAns
+                              ? "border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100"
+                              : "border-slate-200 bg-slate-50 text-slate-500 hover:bg-slate-100"
+                    }`}
+                  >
+                    {i + 1}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </div>
 
       {loading ? (

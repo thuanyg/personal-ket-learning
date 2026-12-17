@@ -1,8 +1,8 @@
-import Link from "next/link";
-import { ArrowRight, BookOpen, Clock, Timer } from "lucide-react";
+import { BookOpen, Clock, Timer } from "lucide-react";
 import { prisma } from "@/lib/db";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { CourseProgressActions } from "@/components/courses/CourseProgressActions";
 
 export const dynamic = "force-dynamic";
 
@@ -58,20 +58,7 @@ export default async function CoursesPage() {
               </CardHeader>
               <CardContent className="pt-2 space-y-3">
                 <p className="text-xs text-slate-600">{exam.description}</p>
-                <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
-                  <Link
-                    href={`/practice?examId=${exam.id}`}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
-                  >
-                    Làm Quiz từng câu <ArrowRight className="h-3.5 w-3.5" />
-                  </Link>
-                  <Link
-                    href={`/exam/${exam.id}`}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                  >
-                    Thi thử bấm giờ
-                  </Link>
-                </div>
+                <CourseProgressActions examId={exam.id} totalQuestions={totalQs} />
               </CardContent>
             </Card>
           );
