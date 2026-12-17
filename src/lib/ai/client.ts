@@ -122,7 +122,7 @@ export async function callAiJson<T>(params: {
 
     if (useGemini) {
       const apiKey = getGeminiApiKey();
-      const primaryModel = env.GEMINI_MODEL || "gemini-3.5-flash-lite";
+      const primaryModel = (process.env.GEMINI_MODEL || env.GEMINI_MODEL || "gemini-3.5-flash-lite").trim();
       try {
         const gRes = await callGeminiJson({
           apiKey,

@@ -28,8 +28,7 @@ export function getStorageRoot(): string {
 }
 
 export function getGeminiApiKey(): string {
-  const env = getEnv();
-  return (env.GEMINI_API_KEY || env.GOOGLE_API_KEY).trim();
+  return (process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || "").trim();
 }
 
 export function hasGeminiKey(): boolean {
@@ -37,7 +36,7 @@ export function hasGeminiKey(): boolean {
 }
 
 export function hasOpenAiKey(): boolean {
-  return getEnv().OPENAI_API_KEY.trim().length > 0;
+  return (process.env.OPENAI_API_KEY || "").trim().length > 0;
 }
 
 export function hasAnyAiKey(): boolean {
