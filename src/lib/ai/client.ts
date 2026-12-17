@@ -122,7 +122,7 @@ export async function callAiJson<T>(params: {
 
     if (useGemini) {
       const apiKey = getGeminiApiKey();
-      const primaryModel = env.GEMINI_MODEL || "gemini-2.5-flash";
+      const primaryModel = env.GEMINI_MODEL || "gemini-3.5-flash-lite";
       try {
         const gRes = await callGeminiJson({
           apiKey,
@@ -134,10 +134,10 @@ export async function callAiJson<T>(params: {
         modelUsed = gRes.modelUsed;
         tokensUsed = gRes.tokensUsed;
       } catch (primaryErr) {
-        if (primaryModel !== "gemini-2.0-flash") {
+        if (primaryModel !== "gemini-3.5-flash-lite") {
           const fallbackRes = await callGeminiJson({
             apiKey,
-            model: "gemini-2.0-flash",
+            model: "gemini-3.5-flash-lite",
             systemPrompt: params.systemPrompt,
             userPrompt: params.userPrompt,
           });

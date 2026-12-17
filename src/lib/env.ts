@@ -6,7 +6,7 @@ const envSchema = z.object({
   STORAGE_ROOT: z.string().min(1).default("./storage"),
   GEMINI_API_KEY: z.string().optional().default(""),
   GOOGLE_API_KEY: z.string().optional().default(""),
-  GEMINI_MODEL: z.string().min(1).default("gemini-2.5-flash"),
+  GEMINI_MODEL: z.string().min(1).default("gemini-3.5-flash-lite"),
   OPENAI_API_KEY: z.string().optional().default(""),
   OPENAI_MODEL: z.string().min(1).default("gpt-4o-mini"),
 });
